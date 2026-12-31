@@ -68,7 +68,7 @@ export async function textToBitmap(text: string, size: number, format: BitmapTex
  for (const [lineIndex, line] of glyphLines.entries()) {
   for (const character of line) {
   if (/^(?:\s|\u2800)+$/u.test(character)) {
-    rendered[lineIndex].push(spaceBitmap(size, format, options.compact === true));
+    rendered[lineIndex].push(spaceBitmap(size, format, options.compact === true, horizontalFlow));
   } else {
     const raster = format === 'emoji' && options.emojiArtRasterizer
      ? transformRaster(options.emojiArtRasterizer(character, size), options.d4)
@@ -374,15 +374,33 @@ export function composeBitmapText(bitmaps: readonly string[], blank = '⠀', opt
  const gap = gapSize(options, blank);
  const prepared = bitmaps.map(bitmap => options.compact ? trimBlankEdges(bitmap, blank, horizontal) : bitmap);
  const groups: string[][] = [];
+ const extentOf = (bitmap: string) => horizontal ? bitmapWidth(bitmap) : bitmapHeight(bitmap);
+ const groupExtent = (group: readonly string[]) => group.reduce((total, item) => total + extentOf(item), gap * Math.max(0, group.length - 1));
+ const constrained = options.maxExtent !== undefined && options.maxExtent > 0 && !options.oneGlyphPerGroup;
+ const fits = (group: readonly string[]) => options.maxExtent === undefined || groupExtent(group) <= options.maxExtent;
+ let pendingSpaces: string[] = [];
  for (const bitmap of prepared) {
-   const group = groups.at(-1);
-   const extent = horizontal ? bitmapWidth(bitmap) : bitmapHeight(bitmap);
-   const groupExtent = group?.reduce((total, item) => total + (horizontal ? bitmapWidth(item) : bitmapHeight(item)), Math.max(0, group.length - 1)) ?? 0;
-  if (!group || options.oneGlyphPerGroup || group.length > 0 && options.maxExtent !== undefined && groupExtent + gap + extent > options.maxExtent) {
-    groups.push([bitmap]);
-  } else {
-    group.push(bitmap);
+  // A word separator may remain within a line, but should not wrap into an
+  // otherwise empty line (or column). Defer it until we see the following glyph.
+  if (constrained && bitmap.split('\n').every(line => textCells(line).every(cell => cell === blank || isBlankCell(cell)))) {
+   pendingSpaces.push(bitmap);
+   continue;
   }
+  const group = groups.at(-1);
+  const next = [...pendingSpaces, bitmap];
+  if (!group || options.oneGlyphPerGroup || !fits([...group, ...next])) {
+   groups.push(constrained && (group !== undefined || !fits(next)) ? [bitmap] : next);
+  } else {
+   group.push(...next);
+  }
+  pendingSpaces = [];
+ }
+ // Keep intentional trailing/whitespace-only content when it fits. Do not
+ // invent a wrapped empty group just to carry trailing separators.
+ if (pendingSpaces.length) {
+  const group = groups.at(-1);
+  if (!group) { groups.push(pendingSpaces); }
+  else if (fits([...group, ...pendingSpaces])) { group.push(...pendingSpaces); }
  }
  if (horizontal) {
   const orderedGroups = wrap === 'du' ? groups.reverse() : groups;
@@ -425,9 +443,12 @@ function gapSize(options: BitmapLayoutOptions, blank: string): number {
  return options.compact ? options.compactGap ?? (blank === '⠀' ? 1 : blank === ' ' ? 1 : 4) : 1;
 }
 function blankBitmap(size: number, format: BitmapTextFormat): string { return rasterRowsToText(Array.from({ length: size }, () => '0'.repeat(size)), format); }
-function spaceBitmap(size: number, format: BitmapTextFormat, compact: boolean): string {
+function spaceBitmap(size: number, format: BitmapTextFormat, compact: boolean, horizontal: boolean): string {
  if (!compact) { return blankBitmap(size, format); }
- if (format === 'braille') { return Array.from({ length: 2 }, () => '⠀'.repeat(2)).join('\n'); }
+ // In horizontal flow the group fills each separator to the height of its
+ // adjacent glyphs. Give it a single cell row so a short glyph cannot gain a
+ // blank row solely from a space; retain the two-row vertical word spacer.
+ if (format === 'braille') { return Array.from({ length: horizontal ? 1 : 2 }, () => '⠀'.repeat(2)).join('\n'); }
  // A compact word space contributes one cell; adjacent glyph gutters contribute
  // one cell each, yielding the intended three-cell separation in horizontal flow.
  if (format === 'zalgo') { return Array.from({ length: Math.ceil(size / 4) }, () => ' ').join('\n'); }
@@ -450,8 +471,8 @@ function trimBlankEdges(bitmap: string, blank: string, horizontal: boolean): str
  }
  const width = Math.max(0, ...lines.map(line => line.length));
  let left = 0, right = width;
- while (left < right && lines.every(line => isBlankCell(line[left] ?? blank))) { left++; }
- while (right > left && lines.every(line => isBlankCell(line[right - 1] ?? blank))) { right--; }
+ while (left < right && lines.every(line => (line[left] ?? blank) === blank || isBlankCell(line[left] ?? blank))) { left++; }
+ while (right > left && lines.every(line => (line[right - 1] ?? blank) === blank || isBlankCell(line[right - 1] ?? blank))) { right--; }
  return lines.map(line => line.slice(left, right).join('')).join('\n');
 }
 

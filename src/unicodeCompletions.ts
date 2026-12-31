@@ -477,6 +477,9 @@ export function glyphPropertyLabel(key: GlyphPropertyKey): string {
 function nameTokens(name: string): string[] { return name.toUpperCase().match(/[A-Z0-9]+/g) ?? []; }
 function repeatedGlyphLiteral(value: string): string | undefined {
  const glyphs = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].map(segment => segment.segment.replace(/[\uFE0E\uFE0F]/gu, ''));
+ // Repeated plain ASCII word fragments (e.g. zzzz) are search text, not
+ // repeated literal glyph queries. Preserve the emoji/symbol-repeat shortcut.
+ if (glyphs.length > 1 && /^[a-z0-9]$/iu.test(glyphs[0])) { return undefined; }
  return glyphs.length && glyphs.every(glyph => glyph === glyphs[0]) ? glyphs[0] : undefined;
 }
 function isEmoji(entry: UnicodeEntry): boolean { return entry.emoji === true; }

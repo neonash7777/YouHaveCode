@@ -10,7 +10,7 @@ import { builtInDelegateProfiles, resolveDelegateProfile, type DelegateProfileCo
 import { matchingProductIcons, parseProductIcons, type ProductIcon } from './productIcons';
 import { compatibilityDraftAliases, compatibilityStatusBadges, compatibilitySummary, compatibilitySupportedList, compatibilitySupportedTokens, compatibilityTargets, compatibilityWarningBadge, compatibilityWarningText, emojiCompatibilityFindings, fallbackCompatibilityProfiles, fontCoverageFindings, hasCompleteFontCoverageEvidence, hasEmojiCompatibilityEvidence, iconGlyph, normalizeBadgeStyle, normalizePolicy, parseCompatibilityProfiles, resolveCompatibilityTargets, targetLetterBadges, unknownCompatibilityFindings, unknownCompatibilityWarningBadge, unknownCompatibilityWarningText, unsupportedGlyphCount, type CompatibilityBadgeStyle, type CompatibilityFallbackPolicy, type CompatibilityPolicy, type CompatibilityProfiles, type CompatibilityTarget, type CompatibilityTargetSettings } from './compatibilitySettings';
 
-export interface RenderDefaults { render: string; size: string; wrap: string; compact: string; mapping?: string; flow: string; 'wrap-direction': string; d4: string; 'zalgo-strategy': ZalgoStrategy }
+export interface RenderDefaults { render: string; prettyPrintRender?: string; size: string; wrap: string; compact: string; mapping?: string; flow: string; 'wrap-direction': string; d4: string; 'zalgo-strategy': ZalgoStrategy }
 interface UtilityAction { key: 'recent' | 'frequent' | 'customTags' | 'properties' | 'defaultFilters' | 'compatibility' | 'settings' | 'outputFormat'; label: string; terms: readonly string[]; command: string; commandTitle: string; commandArguments?: readonly unknown[]; kind: vscode.CompletionItemKind; rootSort: string }
 export interface SelectionOutputChoice { label: string; description: string; format: DeconstructionFormat | BitmapTextFormat | 'lastBitmap' | 'quickBitmap' | 'customBitmap' }
 interface BackQuickPickItem extends vscode.QuickPickItem { back: true }
@@ -259,10 +259,8 @@ export async function activate(context: vscode.ExtensionContext) {
  let repeatingQuery: { document: vscode.TextDocument; line: number } | undefined;
  let repeatingBitmap: { document: vscode.TextDocument; startOffset: number; source: string; output: string; signature: string; leadingText: string } | undefined;
  let replayTokens = context.globalState.get<string[]>(recentQueryTokensKey, []);
- let renderDefaults = configuredRenderDefaults(context);
- const savedSelectionOutput = context.globalState.get<string>(lastSelectionOutputKey);
- let lastSelectionOutput = bitmapOutputFormat(savedSelectionOutput) ? savedSelectionOutput!
-  : bitmapOutputFormat(renderDefaults.render) ? renderDefaults.render : 'braille';
+ let renderDefaults = configuredInlineRenderDefaults(context);
+ let lastSelectionOutput = configuredRenderDefaults(context).render;
  let usageStats = context.globalState.get<UsageStats>(usageStatsKey, emptyUsageStats());
  const savedCustomGlyphTags = context.globalState.get<Record<string, string[]>>(customGlyphTagsKey);
  let customGlyphTags = savedCustomGlyphTags ?? { '2605': ['favorite'] };
@@ -1014,7 +1012,7 @@ export async function activate(context: vscode.ExtensionContext) {
      const keys: Readonly<Record<string, string>> = { output: 'prettyPrintOutput', size: 'bitmapSize', wrap: 'bitmapWrapLimit', compact: 'bitmapCompact', mapping: 'bitmapGlyphMapping', flow: 'bitmapFlowDirection', 'wrap-direction': 'bitmapWrapDirection', d4: 'bitmapD4', 'zalgo-strategy': 'zalgoStrategy' };
   const axisChanged = setting === 'flow' && (value === 'auto' || currentFlow === 'auto' || ['lr', 'rl'].includes(value) !== ['lr', 'rl'].includes(currentFlow));
   await Promise.all([configuration.update(keys[setting], updates[setting], effectiveConfigurationTarget(keys[setting])), ...(axisChanged ? [configuration.update('bitmapWrapDirection', 'auto', effectiveConfigurationTarget('bitmapWrapDirection'))] : [])]);
-   renderDefaults = configuredRenderDefaults(context);
+   renderDefaults = configuredInlineRenderDefaults(context);
   sidebar.refreshPrettyPrintSetting(setting as 'output' | 'size' | 'wrap' | 'compact' | 'mapping' | 'flow' | 'wrap-direction' | 'd4' | 'zalgo-strategy');
   if (axisChanged) { sidebar.refreshPrettyPrintSetting('wrap-direction'); }
   }),
@@ -1145,7 +1143,11 @@ export async function activate(context: vscode.ExtensionContext) {
   vscode.commands.registerCommand('youhavecode.prettyPrintWithDefaults', async () => {
    const editor = vscode.window.activeTextEditor;
    if (!editor) { await vscode.window.showWarningMessage('Open a text editor before pretty printing.'); return; }
-   if (editor.selections.some(selection => !selection.isEmpty)) { await vscode.commands.executeCommand('youhavecode.chooseInsertionFormat', 'lastBitmap'); return; }
+   if (editor.selections.some(selection => !selection.isEmpty)) {
+    const format = bitmapOutputFormat(configuredRenderDefaults(context).render) ?? 'braille';
+    await vscode.commands.executeCommand('youhavecode.chooseInsertionFormat', format);
+    return;
+   }
    const text = await vscode.env.clipboard.readText();
    if (!text) { await vscode.window.showInformationMessage('Copy text before pretty printing. Image clipboard content is not available through the VS Code extension API.'); return; }
    const defaults = configuredRenderDefaults(context);
@@ -1154,7 +1156,7 @@ export async function activate(context: vscode.ExtensionContext) {
    const maxExtent = defaults.wrap === 'none' || defaults.wrap === 'glyph' ? undefined : defaults.wrap === 'auto' ? vscode.workspace.getConfiguration('editor', editor.document.uri).get('wordWrapColumn', 80) : Number.parseInt(defaults.wrap, 10);
    try {
     const outputs = await Promise.all(editor.selections.map(async selection => startBitmapOnNewLine(await textToBitmap(text, Number.parseInt(defaults.size, 10), format, {
-    compact: defaults.compact === 'on', maxExtent, oneGlyphPerGroup: defaults.wrap === 'glyph', emojiArtRasterizer: rasterizeEmojiArt, ...layout,
+    compact: defaults.compact === 'on', maxExtent, oneGlyphPerGroup: defaults.wrap === 'glyph', zalgoStrategy: defaults['zalgo-strategy'], emojiArtRasterizer: rasterizeEmojiArt, ...layout,
     }, bitmapRasterizer(defaults.mapping)), editor.document.lineAt(selection.active.line).text.slice(0, selection.active.character))));
     await editor.edit(builder => editor.selections.forEach((selection, index) => builder.replace(selection, outputs[index])));
    } catch (error) {
@@ -1910,7 +1912,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const item = new vscode.CompletionItem({ label: `${displayGlyph(entry, choice.presentation)}${choice.label ? ` ${choice.label} · U+` : '  U+'}${entry.hex}`, description: compatibilityIndicator ? `${compatibilityIndicator} ${entry.name}` : entry.name }, vscode.CompletionItemKind.Text);
       const compat = compatibilityNotice.supported;
       const compatToken = compatibilityNotice.compatToken;
-      item.detail = inlineMenu === 'recent' ? 'Recently used' : `${usageStats.glyphs[entry.hex]?.count ?? 0} uses`;
+      item.detail = [inlineMenu === 'recent' ? 'Recently used' : `${usageStats.glyphs[entry.hex]?.count ?? 0} uses`, compatibilityNotice.detail ? `Compatibility: ${compatibilityNotice.detail}` : ''].filter(Boolean).join(' · ');
       item.documentation = glyphPropertySummary(entry, aliases, compat, compatToken);
       item.filterText = `${entry.name} ${entry.hex} ${entry.character}${choice.label ? ` ${choice.label}` : ''}`;
       item.insertText = renderCompletionOutput(entry.character, entries, query, output, insertionFormat, choice.presentation, document.languageId) + (repeat ? ':::' : '');
@@ -2117,7 +2119,8 @@ export async function activate(context: vscode.ExtensionContext) {
     const followUpWords = !query.draft && hasSearchConstraints ? topMatchingWords(entries, query, customGlyphTags) : [];
     const candidateWordMatches = (literalWords.length ? literalWords : query.draft ? matchingWords(words, query.draft) : followUpWords).filter(word => !query.words.includes(word.value));
     const wordCounts = countMatchingWords(entries, query, candidateWordMatches, customGlyphTags);
-    const wordMatches = candidateWordMatches.filter(word => literalWords.length > 0 || (wordCounts.get(word.value) ?? 0) > 1);
+    const wordMatches = candidateWordMatches.filter(word => literalWords.length > 0 || (wordCounts.get(word.value) ?? 0) > 1)
+     .sort((left, right) => Number(right.value.toLowerCase() === query.draft.toLowerCase()) - Number(left.value.toLowerCase() === query.draft.toLowerCase()));
     if (compoundLiteralExpansion) {
      const item = new vscode.CompletionItem({ label: compoundLiteralExpansion, description: '1 glyph' }, vscode.CompletionItemKind.Keyword);
      item.detail = `Unicode name · ${literalEntry!.name}`;
@@ -2136,7 +2139,7 @@ export async function activate(context: vscode.ExtensionContext) {
     const count = wordCounts.get(word.value) ?? 0;
     const item = new vscode.CompletionItem({ label: `(${value})`, description: `${count.toLocaleString()} glyphs` }, vscode.CompletionItemKind.Keyword);
     item.detail = `Name word · ${count.toLocaleString()} glyphs`;
-    item.filterText = literalWords.length ? query.draft : word.value;
+    item.filterText = literalWords.length ? query.draft : word.value.toLowerCase();
     item.insertText = parenthesized ? `${value})` : `(${value})`;
     item.range = completionRange;
     item.sortText = `${literalWords.length ? '!04' : '!1'}${String(index).padStart(4, '0')}`;
@@ -2164,6 +2167,7 @@ export async function activate(context: vscode.ExtensionContext) {
       item.filterText = `${entry.name} ${entry.hex} ${entry.character} ${(customGlyphTags[entry.hex] ?? []).join(' ')}${choice.label ? ` ${choice.label}` : ''}`;
       const repeat = query.prefix === ':::';
       const output = effectiveQueryOption(query, 'render', renderDefaults);
+      item.detail = [queryOutputLabel(query, insertionFormat, renderDefaults), compatibilityNotice.detail ? `Compatibility: ${compatibilityNotice.detail}` : ''].filter(Boolean).join(' · ');
       item.insertText = renderCompletionOutput(entry.character, entries, query, output, insertionFormat, choice.presentation, document.languageId) + (repeat ? ':::' : '');
       item.range = completionRange;
       const exactLiteral = entry.character === query.draft;
@@ -2221,12 +2225,12 @@ export async function activate(context: vscode.ExtensionContext) {
       }
      });
     }
-    const iconMatches = query.mode === 'token' && query.draft && !query.filters.length ? matchingProductIcons(productIcons, query.draft) : [];
+    const iconMatches = query.mode === 'token' && query.draft && !hasSearchConstraints ? matchingProductIcons(productIcons, query.draft) : [];
     if (iconMatches.length) {
      iconMatches.forEach((icon, index) => {
       const item = new vscode.CompletionItem({ label: `$(${icon.name}) ${icon.name}`, description: 'Product Icon' });
       item.detail = icon.description ? `${icon.description}${icon.tags?.length ? ` · ${icon.tags.join(', ')}` : ''}` : 'VS Code Product Icon';
-      item.filterText = `${query.draft} ${icon.name} ${(icon.tags ?? []).join(' ')}`;
+      item.filterText = `${icon.name} ${(icon.tags ?? []).join(' ')} ${icon.description ?? ''}`;
       item.insertText = `$(${icon.name})`;
       item.range = completionRange;
       item.sortText = `!8${String(index).padStart(3, '0')}`;
@@ -2311,9 +2315,9 @@ export async function activate(context: vscode.ExtensionContext) {
   lastSelectionOutput = output;
   await Promise.all([
    context.globalState.update(lastSelectionOutputKey, output),
-   vscode.workspace.getConfiguration('youhavecode').update('defaultOutput', output, vscode.ConfigurationTarget.Global),
+   vscode.workspace.getConfiguration('youhavecode').update('prettyPrintOutput', output, effectiveConfigurationTarget('prettyPrintOutput')),
   ]);
-  await vscode.commands.executeCommand('youhavecode.chooseInsertionFormat', 'lastBitmap');
+  await vscode.commands.executeCommand('youhavecode.chooseInsertionFormat', format);
  }));
 
  const printPrettyPrintSweep = async (kind: 'fonts' | 'sizes' | 'transforms' | 'types') => {
@@ -2407,9 +2411,9 @@ export async function activate(context: vscode.ExtensionContext) {
     if (!size) { return; }
     await vscode.workspace.getConfiguration('youhavecode').update('bitmapSize', size, vscode.ConfigurationTarget.Global);
     try {
-    const maxExtent = defaults.wrap === 'none' ? undefined : defaults.wrap === 'auto' ? vscode.workspace.getConfiguration('editor', editor.document.uri).get('wordWrapColumn', 80) : Number.parseInt(defaults.wrap, 10);
+    const maxExtent = defaults.wrap === 'none' || defaults.wrap === 'glyph' ? undefined : defaults.wrap === 'auto' ? vscode.workspace.getConfiguration('editor', editor.document.uri).get('wordWrapColumn', 80) : Number.parseInt(defaults.wrap, 10);
      const replacements = await Promise.all(targets.map(async target => startBitmapOnNewLine(await textToCustomArt(target.text, size, profile!, {
-      compact: defaults.compact === 'on', maxExtent, ...resolvedBitmapLayout(defaults),
+      compact: defaults.compact === 'on', maxExtent, oneGlyphPerGroup: defaults.wrap === 'glyph', ...resolvedBitmapLayout(defaults),
      }), editor.document.lineAt(target.range.start.line).text.slice(0, target.range.start.character))));
      const selectedOffsets = replacementOffsets(targets.map((target, index) => ({ start: editor.document.offsetAt(target.range.start), end: editor.document.offsetAt(target.range.end), replacement: replacements[index] })));
      const replaced = await editor.edit(builder => targets.forEach((target, index) => builder.replace(target.range, replacements[index])));
@@ -2451,7 +2455,7 @@ export async function activate(context: vscode.ExtensionContext) {
         lastSelectionOutput = output;
         await Promise.all([
          context.globalState.update(lastSelectionOutputKey, output),
-         configuration.update('defaultOutput', output, vscode.ConfigurationTarget.Global),
+         configuration.update('prettyPrintOutput', output, effectiveConfigurationTarget('prettyPrintOutput')),
          configuration.update('bitmapSize', bitmapSettings.size, vscode.ConfigurationTarget.Global),
          configuration.update('bitmapWrapLimit', bitmapSettings.wrapLimit, vscode.ConfigurationTarget.Global),
          configuration.update('bitmapCompact', bitmapSettings.compact, vscode.ConfigurationTarget.Global),
@@ -2463,7 +2467,7 @@ export async function activate(context: vscode.ExtensionContext) {
         replacements = await Promise.all(targets.map(async target => startBitmapOnNewLine(
          await textToBitmap(target.text, bitmapSettings.size, bitmapSettings.format, {
           compact: bitmapSettings.compact, maxExtent, oneGlyphPerGroup: bitmapSettings.wrapLimit === -2, flowDirection: bitmapSettings.flow,
-          wrapDirection: bitmapSettings.wrapDirection, d4: bitmapSettings.d4,
+          wrapDirection: bitmapSettings.wrapDirection, d4: bitmapSettings.d4, zalgoStrategy: defaults['zalgo-strategy'],
           emojiArtRasterizer: rasterizeEmojiArt,
          }, bitmapRasterizer(defaults.mapping)),
          editor.document.lineAt(target.range.start.line).text.slice(0, target.range.start.character),
@@ -2472,15 +2476,15 @@ export async function activate(context: vscode.ExtensionContext) {
       const directBitmap = (['braille', 'blockElements', 'iphoneBlocks', 'emoji', 'binary', 'hex', 'zalgo'] as const).includes(selectedFormat.format as BitmapTextFormat)
        ? bitmapOutputValue(selectedFormat.format as BitmapTextFormat)
        : undefined;
-      const selectedOutput = selectedFormat.format === 'lastBitmap' ? lastSelectionOutput : directBitmap ?? outputValueFromFormat(selectedFormat.format as DeconstructionFormat);
+      const selectedOutput = selectedFormat.format === 'lastBitmap' ? configuredRenderDefaults(context).render : directBitmap ?? outputValueFromFormat(selectedFormat.format as DeconstructionFormat);
        const selectedBitmapFormat = bitmapOutputFormat(selectedOutput);
        if (selectedBitmapFormat) {
         const defaults = configuredRenderDefaults(context);
         const size = Number.parseInt(defaults.size, 10);
-        const maxExtent = defaults.wrap === 'none' ? undefined : defaults.wrap === 'auto' ? vscode.workspace.getConfiguration('editor', editor.document.uri).get('wordWrapColumn', 80) : Number.parseInt(defaults.wrap, 10);
+        const maxExtent = defaults.wrap === 'none' || defaults.wrap === 'glyph' ? undefined : defaults.wrap === 'auto' ? vscode.workspace.getConfiguration('editor', editor.document.uri).get('wordWrapColumn', 80) : Number.parseInt(defaults.wrap, 10);
         replacements = await Promise.all(targets.map(async target => startBitmapOnNewLine(
          await textToBitmap(target.text, size, selectedBitmapFormat, {
-          compact: defaults.compact === 'on', maxExtent, ...resolvedBitmapLayout(defaults), emojiArtRasterizer: rasterizeEmojiArt,
+          compact: defaults.compact === 'on', maxExtent, oneGlyphPerGroup: defaults.wrap === 'glyph', ...resolvedBitmapLayout(defaults), zalgoStrategy: defaults['zalgo-strategy'], emojiArtRasterizer: rasterizeEmojiArt,
          }, bitmapRasterizer(defaults.mapping)),
          editor.document.lineAt(target.range.start.line).text.slice(0, target.range.start.character),
         )));
@@ -2537,8 +2541,9 @@ export async function activate(context: vscode.ExtensionContext) {
  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
   if (event.affectsConfiguration('youhavecode.prettyPrintFontFamily') || event.affectsConfiguration('youhavecode.prettyPrintFontFamilyDisabled') || event.affectsConfiguration('editor.fontFamily')) { refreshPrettyPrintFontFamilies(); }
   if (!event.affectsConfiguration('youhavecode')) { return; }
-  renderDefaults = configuredRenderDefaults(context);
+  renderDefaults = configuredInlineRenderDefaults(context);
   insertionFormat = outputFormat(renderDefaults.render, insertionFormat);
+  if (event.affectsConfiguration('youhavecode.prettyPrintOutput')) { lastSelectionOutput = configuredRenderDefaults(context).render; }
  if (event.affectsConfiguration('youhavecode.prettyPrintOutput') || event.affectsConfiguration('youhavecode.zalgoStrategy') || event.affectsConfiguration('youhavecode.bitmapCompact') || event.affectsConfiguration('youhavecode.bitmapSize') || event.affectsConfiguration('youhavecode.bitmapWrapLimit') || event.affectsConfiguration('youhavecode.bitmapGlyphMapping') || event.affectsConfiguration('youhavecode.bitmapFlowDirection') || event.affectsConfiguration('youhavecode.bitmapWrapDirection') || event.affectsConfiguration('youhavecode.bitmapD4')) { sidebar.refreshPrettyPrintHeaders(); return; }
   sidebar.refresh();
  }));
@@ -2767,12 +2772,15 @@ async function renderQueryOutput(entry: UnicodeEntry, entries: UnicodeEntry[], q
  const layout = flow === 'auto' ? transformLayout(d4) : { flow: flow as BitmapFlowDirection, wrap: wrap as BitmapWrapDirection };
  const wrapOption = effectiveQueryOption(query, 'wrap', defaults);
  const wrapLimit = wrapOption === 'none' || wrapOption === 'glyph' ? undefined : /^\d+$/.test(wrapOption ?? '') ? Number(wrapOption) : vscode.workspace.getConfiguration('editor').get('wordWrapColumn', 80);
- const bitmap = await textToBitmap(character, size, bitmapFormat, { compact, maxExtent: wrapLimit, oneGlyphPerGroup: wrapOption === 'glyph', flowDirection: layout.flow, wrapDirection: layout.wrap, d4, emojiArtRasterizer: rasterizeEmojiArt }, bitmapRasterizer(defaults.mapping));
+ const bitmap = await textToBitmap(character, size, bitmapFormat, { compact, maxExtent: wrapLimit, oneGlyphPerGroup: wrapOption === 'glyph', flowDirection: layout.flow, wrapDirection: layout.wrap, d4, zalgoStrategy: defaults['zalgo-strategy'], emojiArtRasterizer: rasterizeEmojiArt }, bitmapRasterizer(defaults.mapping));
  return startBitmapOnNewLine(bitmap, leadingText);
 }
 
 function effectiveQueryOption(query: UnicodeQuery, key: 'render' | 'size' | 'wrap' | 'compact' | 'flow' | 'wrap-direction' | 'd4', defaults: RenderDefaults): string {
- if (key === 'render' && query.representation === 'prettyPrint') { return bitmapOutputFormat(defaults.render) ? defaults.render : 'braille'; }
+ if (key === 'render' && query.representation === 'prettyPrint') {
+  const explicit = queryOption(query, key);
+  return bitmapOutputFormat(explicit) ? explicit! : bitmapOutputFormat(defaults.prettyPrintRender) ? defaults.prettyPrintRender! : bitmapOutputFormat(defaults.render) ? defaults.render : 'braille';
+ }
  return queryOption(query, key) ?? defaults[key];
 }
 
@@ -2798,6 +2806,13 @@ function bitmapRasterizerForFamily(mapping: string | undefined, character: strin
   : rasterizeGlyphForFamily(character, family, size);
 }
 
+// Explicit insertion and pretty-print preferences are independent. Bitmap layout
+// settings are shared, while \\u* always uses the Pretty Print preference.
+function configuredInlineRenderDefaults(context: vscode.ExtensionContext): RenderDefaults {
+ const prettyPrint = configuredRenderDefaults(context);
+ return { ...prettyPrint, render: vscode.workspace.getConfiguration('youhavecode').get('defaultOutput', 'glyph'), prettyPrintRender: prettyPrint.render };
+}
+
 function configuredRenderDefaults(context: vscode.ExtensionContext): RenderDefaults {
  const configuration = vscode.workspace.getConfiguration('youhavecode');
  const sizeInspection = configuration.inspect<number>('bitmapSize');
@@ -2806,7 +2821,7 @@ function configuredRenderDefaults(context: vscode.ExtensionContext): RenderDefau
  const wrapLimit = configuration.get<number>('bitmapWrapLimit', 0);
  const prettyPrintOutput = configuration.get<string>('prettyPrintOutput', 'braille');
  return {
-  render: prettyPrintOutput || configuration.get('defaultOutput', 'glyph'),
+  render: bitmapOutputFormat(prettyPrintOutput) ? prettyPrintOutput : 'braille',
   size: `${size}x${size}`,
   wrap: wrapLimit === -2 ? 'glyph' : wrapLimit < 0 ? 'none' : wrapLimit > 0 ? String(wrapLimit) : 'auto',
   compact: configuration.get('bitmapCompact', true) ? 'on' : 'off',
