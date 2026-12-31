@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "package": "youhavecode",
   "version": "0.0.3",
-  "generatedAt": "2026-12-31T06:34:10.661Z",
+  "generatedAt": "2026-12-31T06:50:02.065Z",
   "algorithm": "sha256",
   "dataProvenance": {
     "unicode": {
@@ -18,8 +18,8 @@
   "files": [
     {
       "path": "CHANGELOG.md",
-      "bytes": 5229,
-      "sha256": "c165854047338bad58cbf916e0b9b9829f1b8a8cb32830d193f49eebdf430134"
+      "bytes": 5504,
+      "sha256": "23f6ca381123143cd08221841374c8b412632327f5cc94082ad106c81cc0a2e0"
     },
     {
       "path": "COMPATIBILITY_COVERAGE.md",
@@ -38,8 +38,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 28575,
-      "sha256": "6cb3da431397b2a18555caab747155790b4fb2d047faed63903e48df243f2b98"
+      "bytes": 28702,
+      "sha256": "eac49a023bcf7693f3b0451bd5916c2754727f524caecc7b177789d848e70ff7"
     },
     {
       "path": "RELEASE_CHECKLIST.md",
@@ -78,8 +78,8 @@
     },
     {
       "path": "dist/extension.js",
-      "bytes": 190722,
-      "sha256": "1f332e14f1157fb9c48fe506cc4a2d5f3e3edd8e77ed4a1313ea25b13992e366"
+      "bytes": 191850,
+      "sha256": "68c6bced312e9edd920ffca414e9fe956647d61490a73984e233d9cc19e11ae2"
     },
     {
       "path": "node_modules/@napi-rs/canvas-darwin-arm64/skia.darwin-arm64.node",

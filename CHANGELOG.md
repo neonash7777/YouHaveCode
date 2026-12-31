@@ -23,6 +23,8 @@ All notable changes to the YouHaveCode VS Code extension are documented here.
 - Avoid unnecessary full-catalog filtering for an unfiltered search and stop superseded completion requests after asynchronous data loading.
 - Bundle previously missing product-icon data, platform SVG resources and the release-integrity lockfile; verify target-native packages and icon hashes.
 - Correct an extra two cells of whitespace between words in compact Zalgo output.
+- Keep glyph insertion and Pretty Print preferences separate, restore version-specific compatibility explanations, and keep no-match queries from falling back to repeated ASCII characters.
+- Correct compact Braille trimming, wrapped word spacing and display-cell accounting.
 
 
 ## [0.0.2] - 2026-09-11

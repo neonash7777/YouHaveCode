@@ -238,7 +238,7 @@ Explicit option syntax remains available, for example:
 
 Bitmap layout wraps only between complete glyph rasters. Horizontal flow creates rows; vertical flow creates columns. Reverse flow changes glyph order within each row or column, while reverse wrap direction changes row or column order.
 
-Persistent defaults live under `youhavecode.defaultOutput` and the `youhavecode.bitmap*` settings. Explicit query options override those defaults for the current query only. The former Braille-specific glyph-count setting is no longer used.
+Glyph insertion uses `youhavecode.defaultOutput`; Pretty Print uses `youhavecode.prettyPrintOutput`. Both share the `youhavecode.bitmap*` layout settings. Explicit query options override these defaults for the current query; choosing an Output Format menu value also updates the insertion preference. The former Braille-specific glyph-count setting is no longer used.
 
 There are two output workflows:
 
