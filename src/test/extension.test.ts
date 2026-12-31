@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { applyCustomTagEdits, buildNameWords, countFilterValues, filterValues, glyphPropertyExpansions, glyphPropertyInputLabels, initialEntries, literalNameWords, matchingEntries, matchingWords, optionValues, parseUnicodeQuery, queryOption, shouldRetriggerAfterEdit, topMatchingWords, withDefaultFilters } from '../unicodeCompletions';
+import { applyCustomTagEdits, buildNameWords, countFilterValues, countMatchingWords, filterValues, glyphPropertyExpansions, glyphPropertyInputLabels, initialEntries, literalNameWords, matchingEntries, matchingWords, optionValues, parseUnicodeQuery, queryOption, shouldRetriggerAfterEdit, topMatchingWords, withDefaultFilters } from '../unicodeCompletions';
 import { mergeEmojiEntries, parseCompactUnicode, parseEmojiRgi, parseUnicodePropertyAliases, propertyValueDescription } from '../unicodeData';
 import { applyEmojiPresentation, deconstructUnicode, graphemeRangeAt, rasterRowsToBraille, renderCodepointReference, renderHtmlEntity, renderLanguageEscape, renderUnicode, replacementOffsets } from '../unicodeDeconstruction';
 import { defaultPrettyPrintFontFamilies, enumerateFontRenderings, glyphIconPng, presentationFontFamilies, rasterizeEmojiArt, rasterizeGlyph, rasterizeGlyphBaseline, rasterizeGlyphBaselineTight, rasterizeGlyphForFamily, rasterizeImage, setPrettyPrintFontFamilies } from '../glyphRaster';
@@ -360,6 +360,9 @@ suite('Unicode sidebar', () => {
   const tools = await provider.getChildren(root.find(item => item.group === 'tools'));
   assert.strictEqual(tools[0].group, 'compatibility');
   assert.ok(!tools.some(item => item.group === 'outputFormat'));
+  assert.ok(tools.some(item => item.command?.command === 'youhavecode.supportDevelopment' && String(item.tooltip).includes('@theJunosis')));
+  assert.ok(tools.some(item => item.command?.command === 'youhavecode.openRelatedApps'));
+
   const output = await provider.getChildren(root.find(item => item.group === 'outputFormat'));
   const selectedOutput = output.find(item => item.label === 'Braille dots');
   assert.ok(selectedOutput?.iconPath instanceof vscode.ThemeIcon);
@@ -3002,6 +3005,7 @@ test('uses a compact 3-space separator for whitespace in Zalgo mode', async () =
  const rasterizer = () => ['1', '0', '0', '0'];
  const output = await textToBitmap('A B', 4, 'zalgo', { compact: true, zalgoStrategy: 'fast' }, rasterizer);
  assert.strictEqual(output, ':̑   :̑');
+ assert.strictEqual(await textToBitmap('AB', 4, 'zalgo', { compact: true, zalgoStrategy: 'fast' }, rasterizer), ':̑ :̑');
 });
 
 test('uses two compact Braille rows for spaces at every raster size', async () => {
@@ -3062,4 +3066,30 @@ suite('Platform native integration', () => {
   assert.ok(image.every(row => row.length === 8 && /^[01]+$/u.test(row)));
   assert.ok(image.some(row => row.includes('1')));
  });
+});
+
+
+test('counts repeated name tokens and current custom tags once, with negation', () => {
+ const entries = [
+  { ...sampleEntries[0], name: 'STAR STAR', searchTerms: ['STAR RED'] },
+  { ...sampleEntries[1], name: 'STAR' },
+  { ...sampleEntries[2], name: 'MOON' },
+ ];
+ const query = parseUnicodeQuery('u:')!;
+ const candidates = [{ value: 'STAR', count: 0 }, { value: '!STAR', count: 0 }, { value: 'FAVORITE', count: 0 }];
+ assert.deepStrictEqual([...countMatchingWords(entries, query, candidates, { [entries[0].hex]: ['favorite'] })], [
+  ['STAR', 2], ['!STAR', 1], ['FAVORITE', 1],
+ ]);
+ assert.deepStrictEqual([...countMatchingWords(entries, query, candidates, { [entries[2].hex]: ['favorite'] })], [
+  ['STAR', 2], ['!STAR', 1], ['FAVORITE', 1],
+ ]);
+ assert.deepStrictEqual(matchingEntries(entries, query, 2), entries.slice(0, 2));
+ assert.deepStrictEqual(matchingEntries(entries, parseUnicodeQuery('u:(favorite)')!, 100, { [entries[2].hex]: ['favorite'] }), [entries[2]]);
+});
+
+test('recent lookup uses a fresh index for each catalog snapshot', () => {
+ const entries = [...sampleEntries];
+ assert.strictEqual(initialEntries(entries, [entries[0].hex])[0], entries[0]);
+ const revised = entries.map((entry, index) => index === 0 ? { ...entry, name: 'UPDATED' } : entry);
+ assert.strictEqual(initialEntries(revised, [revised[0].hex])[0].name, 'UPDATED');
 });
