@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { filterKeys, outputValues, type DefaultFilterConfig, type FilterKey } from './unicodeCompletions';
 import { compatibilityTargets, fallbackCompatibilityProfiles, getTargetCodicon, normalizePolicy, unsupportedGlyphCount, type CompatibilityBadgeStyle, type CompatibilityFallbackPolicy, type CompatibilityProfiles, type CompatibilityTarget, type CompatibilityTargetSettings } from './compatibilitySettings';
-import type { UnicodeEntry } from './unicodeData';
+import { unicodeEntriesByHex, type UnicodeEntry } from './unicodeData';
 import { applyEmojiPresentation, type EmojiPresentation } from './unicodeDeconstruction';
 import { parseGlyphVariantKey, rankGlyphVariants, type UsageStats } from './usageRanking';
 
@@ -105,7 +105,7 @@ export class UnicodeSidebarProvider implements vscode.TreeDataProvider<UnicodeSi
   }
     if (item.group === 'tags') {
      const entries = await this.source.entries();
-     const byHex = new Map(entries.map(entry => [entry.hex, entry]));
+     const byHex = unicodeEntriesByHex(entries);
      const assignments = this.source.customTags?.() ?? {};
      const tags = new Map<string, string[]>();
     Object.entries(assignments).forEach(([hex, values]) => values.forEach(tag => tags.set(tag, [...(tags.get(tag) ?? []), hex])));
@@ -266,6 +266,8 @@ export class UnicodeSidebarProvider implements vscode.TreeDataProvider<UnicodeSi
   if (item.group === 'tools') {
    return [
     group('Compatibility', 'Configure platform versions and support policies', 'warning', 'compatibility'),
+    action('♡ Support development', 'Optional Venmo tip · @theJunosis', 'heart', 'youhavecode.supportDevelopment'),
+    action('More YouHave apps…', 'Explore related tools and apps', 'link-external', 'youhavecode.openRelatedApps'),
     action('Extension Settings…', 'Configure YouHaveCode', 'gear', 'workbench.action.openSettings', ['youhavecode']),
     action('Reset Usage History…', 'Clear recent and frequency rankings', 'clear-all', 'youhavecode.resetUsageHistory'),
    ];
@@ -354,7 +356,7 @@ export class UnicodeSidebarProvider implements vscode.TreeDataProvider<UnicodeSi
   if (item.group === 'recent' || item.group === 'frequent') {
     const historyGroup = item.group;
    const entries = await this.source.entries();
-   const byHex = new Map(entries.map(entry => [entry.hex, entry]));
+   const byHex = unicodeEntriesByHex(entries);
     const variantKeys = historyGroup === 'recent' ? this.source.recentHexes() : rankGlyphVariants(this.source.usage(), 'frequent');
     const sidebarGlyphs = await Promise.all(variantKeys.slice(0, 20).map(async key => {
      const { hex, presentation } = parseGlyphVariantKey(key);

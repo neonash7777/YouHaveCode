@@ -1,4 +1,4 @@
-import type { UnicodeEntry } from './unicodeData';
+import { unicodeEntriesByHex, type UnicodeEntry } from './unicodeData';
 
 export const filterKeys = ['bidi', 'category', 'combining', 'decomp', 'lang', 'block', 'emoji', 'compat'] as const;
 export type FilterKey = typeof filterKeys[number];
@@ -290,10 +290,10 @@ export function countMatchingWords(entries: readonly UnicodeEntry[], query: Unic
  const baseEntries = matchingEntries(entries, { ...query, draft: '' }, Infinity, customTags);
  const positiveCounts = new Map(words.map(word => [word.value.replace(/^!/, ''), 0]));
  for (const entry of baseEntries) {
-  const tokens = new Set(searchTokens(entry));
-  customTags[entry.hex]?.forEach(tag => tokens.add(tag.toUpperCase()));
-  if (isEmoji(entry)) { tokens.add('EMOJI'); }
-  positiveCounts.forEach((count, word) => { if (matchesWord(entry, [...tokens], word)) { positiveCounts.set(word, count + 1); } });
+  const tokens = searchTokens(entry);
+  customTags[entry.hex]?.forEach(tag => tokens.push(tag.toUpperCase()));
+  if (isEmoji(entry)) { tokens.push('EMOJI'); }
+  positiveCounts.forEach((count, word) => { if (matchesWord(entry, tokens, word)) { positiveCounts.set(word, count + 1); } });
  }
  return new Map(words.map(word => {
   const positive = positiveCounts.get(word.value.replace(/^!/, '')) ?? 0;
@@ -320,16 +320,20 @@ export function matchingEntries(entries: readonly UnicodeEntry[], query: Unicode
  const draftValue = negatedDraft ? draft.slice(1) : draft;
  const literalGlyph = repeatedGlyphLiteral(query.draft);
  const rankOrGroups = query.words.some(word => word.includes('|'));
+ const filters = [...(query.defaultFilters ?? []), ...query.filters];
+ if (!draft && !query.words.length && !filters.length) { return entries.slice(0, limit); }
  const matches: Array<{ entry: UnicodeEntry; index: number; score: number[] }> = [];
  for (const entry of entries) {
-  const tokens = [...searchTokens(entry), ...(customTags[entry.hex] ?? []).map(tag => tag.toUpperCase())];
-  if (!query.words.every(word => matchesWord(entry, tokens, word)) || ![...(query.defaultFilters ?? []), ...query.filters].every(filter => matchesFilter(entry, filter))) { continue; }
+  if (!filters.every(filter => matchesFilter(entry, filter))) { continue; }
+  const tokens = draft || query.words.length ? searchTokens(entry) : [];
+  if (draft || query.words.length) { customTags[entry.hex]?.forEach(tag => tokens.push(tag.toUpperCase())); }
+  if (!query.words.every(word => matchesWord(entry, tokens, word))) { continue; }
   if (draft) {
    const draftMatches = draftValue === 'EMOJI' ? isEmoji(entry) : tokens.some(token => token.startsWith(draftValue))
     || !negatedDraft && (entry.hex.startsWith(draftValue) || entry.character === literalGlyph);
    if (negatedDraft ? draftMatches : !draftMatches) { continue; }
   }
-  matches.push({ entry, index: matches.length, score: query.words.map(word => word.split('|').filter(alternative => matchesWord(entry, tokens, alternative)).length) });
+  matches.push({ entry, index: matches.length, score: rankOrGroups ? query.words.map(word => word.split('|').filter(alternative => matchesWord(entry, tokens, alternative)).length) : [] });
   if (!rankOrGroups && matches.length === limit) { break; }
  }
  if (rankOrGroups) {
@@ -345,7 +349,8 @@ export function matchingEntries(entries: readonly UnicodeEntry[], query: Unicode
 }
 
 export function initialEntries(entries: readonly UnicodeEntry[], recentHexes: readonly string[], limit = 20): UnicodeEntry[] {
- const byHex = new Map(entries.map(entry => [entry.hex, entry]));
+ if (!recentHexes.length) { return entries.slice(0, limit); }
+ const byHex = unicodeEntriesByHex(entries);
  const recent = recentHexes.slice(0, limit).flatMap(hex => byHex.get(hex) ?? []);
  return recent.length ? recent : entries.slice(0, limit);
 }
@@ -424,11 +429,12 @@ function upsertTagEdit(edits: UnicodeTagEdit[], next: UnicodeTagEdit): void {
 function normalizeTag(value: string): string { return value.trim().toLowerCase(); }
 
 function searchTokens(entry: UnicodeEntry): string[] {
- return [...new Set([
-  ...nameTokens(entry.name),
-  ...(entry.searchTerms ?? []).flatMap(nameTokens),
-  ...(characterAliases[entry.character] ?? []),
- ])];
+ // Duplicates do not change matching; the count callers deduplicate where necessary.
+ const tokens = nameTokens(entry.name);
+ for (const term of entry.searchTerms ?? []) { tokens.push(...nameTokens(term)); }
+ const aliases = characterAliases[entry.character];
+ if (aliases) { tokens.push(...aliases); }
+ return tokens;
 }
 
 function isOutputAlias(left: OptionKey, right: OptionKey): boolean {

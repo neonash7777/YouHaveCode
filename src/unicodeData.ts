@@ -92,3 +92,25 @@ export function propertyValueDescription(aliases: UnicodePropertyAliases, proper
  const name = aliases.get(`${property.toLowerCase()}:${rawValue.toUpperCase()}`);
  return name ? `${negated ? 'Not ' : ''}${name}` : undefined;
 }
+// Catalog arrays are immutable snapshots after loading. Cache indexes by the
+// array identity; a replacement catalog builds its own indexes on demand.
+const hexIndexes = new WeakMap<readonly UnicodeEntry[], ReadonlyMap<string, UnicodeEntry>>();
+const characterIndexes = new WeakMap<readonly UnicodeEntry[], ReadonlyMap<string, UnicodeEntry>>();
+
+export function unicodeEntriesByHex(entries: readonly UnicodeEntry[]): ReadonlyMap<string, UnicodeEntry> {
+ let index = hexIndexes.get(entries);
+ if (!index) {
+  index = new Map(entries.map(entry => [entry.hex, entry]));
+  hexIndexes.set(entries, index);
+ }
+ return index;
+}
+
+export function unicodeEntriesByCharacter(entries: readonly UnicodeEntry[]): ReadonlyMap<string, UnicodeEntry> {
+ let index = characterIndexes.get(entries);
+ if (!index) {
+  index = new Map(entries.map(entry => [entry.character, entry]));
+  characterIndexes.set(entries, index);
+ }
+ return index;
+}

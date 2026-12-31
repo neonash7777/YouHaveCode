@@ -1,4 +1,4 @@
-import type { UnicodeEntry } from './unicodeData';
+import { unicodeEntriesByCharacter, type UnicodeEntry } from './unicodeData';
 
 export type DeconstructionFormat = 'symbols' | 'components' | 'details' | 'fullDetails' | 'codepoints' | 'names' | 'jsonEscapes';
 export type EmojiPresentation = 'auto' | 'color' | 'text' | 'deconstructed';
@@ -30,7 +30,7 @@ export function renderLanguageEscape(text: string, languageId: string): string {
 
 export function deconstructUnicode(text: string, entries: readonly UnicodeEntry[], format: DeconstructionFormat): string {
  if (format === 'symbols') { return decodeUnicodeNotation(text); }
- const byCharacter = new Map(entries.map(entry => [entry.character, entry]));
+ const byCharacter = unicodeEntriesByCharacter(entries);
  if (format === 'components') {
   return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)]
    .map(segment => Array.from(segment.segment.normalize('NFD')).map(character => componentLabel(character, byCharacter.get(character))).join(' + '))

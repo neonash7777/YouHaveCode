@@ -935,6 +935,18 @@ export async function activate(context: vscode.ExtensionContext) {
  context.subscriptions.push(
   vscode.window.createTreeView('youhavecode.unicode', { treeDataProvider: sidebar, dragAndDropController: sidebar }),
   vscode.commands.registerCommand('youhavecode.refreshSidebar', () => sidebar.refresh()),
+  vscode.commands.registerCommand('youhavecode.supportDevelopment', () => vscode.env.openExternal(vscode.Uri.parse('https://venmo.com/u/theJunosis'))),
+  vscode.commands.registerCommand('youhavecode.openRelatedApps', async () => {
+   const links = [
+    { label: 'YouHaveCode for iPhone and iPad', description: 'iOS keyboard preview', url: 'https://brocknash.com/apps/youhavecode-ios' },
+    { label: 'YouHaveCode for Mac', description: 'Desktop app preview', url: 'https://brocknash.com/apps/youhavecode-macos' },
+    { label: 'YouHaveCode for VS Code', description: 'Extension information', url: 'https://brocknash.com/apps/youhavecode' },
+    { label: 'Explore all apps', description: 'Brock Nash’s apps catalogue', url: 'https://brocknash.com/apps' },
+   ];
+   const chosen = await vscode.window.showQuickPick(links, { title: 'More YouHave apps', placeHolder: 'Choose a page to open in your browser' });
+   if (chosen) { await vscode.env.openExternal(vscode.Uri.parse(chosen.url)); }
+  }),
+
   vscode.commands.registerCommand('youhavecode.openInlineTags', () => openInlineQuery('youhavecode.customTags')),
   vscode.commands.registerCommand('youhavecode.searchTag', toggleInlineTag),
   vscode.commands.registerCommand('youhavecode.createSidebarTag', async () => {
@@ -1638,7 +1650,8 @@ export async function activate(context: vscode.ExtensionContext) {
   .flatMap(language => completionSchemes.map(scheme => ({ language, scheme })))
   .concat({ language: '*', scheme: '*' });
  context.subscriptions.push(vscode.languages.registerCompletionItemProvider(completionSelector, {
-  async provideCompletionItems(document, position) {
+  async provideCompletionItems(document, position, cancellationToken) {
+  if (cancellationToken.isCancellationRequested) { return undefined; }
   const linePrefix = document.lineAt(position).text.slice(0, position.character);
     const boundedQuery = boundedQueryAt(document, position);
   const anchor = continuationAnchor;
@@ -1664,6 +1677,7 @@ export async function activate(context: vscode.ExtensionContext) {
   await vscode.commands.executeCommand('setContext', 'youhavecode.queryActive', true);
 
     const [entries, words, aliases, compatibilityProfiles, productIcons] = await Promise.all([loadEntries(), loadWords(), getAliases(), loadCompatibilityProfiles(), loadProductIcons()]);
+   if (cancellationToken.isCancellationRequested) { return undefined; }
    const draftRange = new vscode.Range(position.line, query.draftStart, position.line, position.character);
     const completionRange = { inserting: draftRange, replacing: draftRange };
     const inlineMenu = inlineMenuAnchor?.document === document && inlineMenuAnchor.version === document.version

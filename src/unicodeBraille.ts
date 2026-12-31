@@ -428,7 +428,9 @@ function blankBitmap(size: number, format: BitmapTextFormat): string { return ra
 function spaceBitmap(size: number, format: BitmapTextFormat, compact: boolean): string {
  if (!compact) { return blankBitmap(size, format); }
  if (format === 'braille') { return Array.from({ length: 2 }, () => '⠀'.repeat(2)).join('\n'); }
- if (format === 'zalgo') { return Array.from({ length: Math.ceil(size / 4) }, () => ' '.repeat(3)).join('\n'); }
+ // A compact word space contributes one cell; adjacent glyph gutters contribute
+ // one cell each, yielding the intended three-cell separation in horizontal flow.
+ if (format === 'zalgo') { return Array.from({ length: Math.ceil(size / 4) }, () => ' ').join('\n'); }
  return blankBitmap(size, format);
 }
 
