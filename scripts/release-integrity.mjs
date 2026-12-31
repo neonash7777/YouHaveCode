@@ -9,7 +9,7 @@ const command = process.argv[2] ?? 'generate';
 const requiredFiles = [
  'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'CHANGELOG.md',
  'DELEGATE_SECURITY.md', 'COMPATIBILITY_COVERAGE.md', 'RELEASE_CHECKLIST.md', 'scripts/release-integrity.mjs',
- 'dist/extension.js', 'data/unicode_compact.csv', 'data/unicode_property_aliases.csv', 'data/emoji_rgi.tsv', 'data/compatibility_profiles.json',
+ 'dist/extension.js', 'resources/icon.png', 'resources/unicode.svg', 'data/unicode_compact.csv', 'data/unicode_property_aliases.csv', 'data/emoji_rgi.tsv', 'data/compatibility_profiles.json', 'data/codicons.json',
 ];
 
 const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex');
