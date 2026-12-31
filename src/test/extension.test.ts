@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { applyCustomTagEdits, buildNameWords, countFilterValues, countMatchingWords, filterValues, glyphPropertyExpansions, glyphPropertyInputLabels, initialEntries, literalNameWords, matchingEntries, matchingWords, optionValues, parseUnicodeQuery, queryOption, shouldRetriggerAfterEdit, topMatchingWords, withDefaultFilters } from '../unicodeCompletions';
 import { mergeEmojiEntries, parseCompactUnicode, parseEmojiRgi, parseUnicodePropertyAliases, propertyValueDescription } from '../unicodeData';
 import { applyEmojiPresentation, deconstructUnicode, graphemeRangeAt, rasterRowsToBraille, renderCodepointReference, renderHtmlEntity, renderLanguageEscape, renderUnicode, replacementOffsets } from '../unicodeDeconstruction';
-import { defaultPrettyPrintFontFamilies, enumerateFontRenderings, glyphIconPng, presentationFontFamilies, rasterizeEmojiArt, rasterizeGlyph, rasterizeGlyphBaseline, rasterizeGlyphBaselineTight, rasterizeGlyphForFamily, rasterizeImage, setPrettyPrintFontFamilies } from '../glyphRaster';
+import { defaultPrettyPrintFontFamilies, enumerateFontRenderings, glyphIconPng, installedFontFamilies, presentationFontFamilies, rasterizeEmojiArt, rasterizeGlyph, rasterizeGlyphBaseline, rasterizeGlyphBaselineTight, rasterizeGlyphForFamily, rasterizeImage, setPrettyPrintFontFamilies } from '../glyphRaster';
 import { bitmapTextDimensions, composeBitmapText, rasterRowsToCustomArt, rasterRowsToText, startBitmapOnNewLine, textToBitmap, transformLayout, transformRaster } from '../unicodeBraille';
 import { emptyUsageStats, orderFilterValues, rankCustomTags, rankGlyphHexes, recentFilterValues, recentOutputValue, recordGlyph, recordTokens, recordUsageValue, resetUsageStats } from '../usageRanking';
 import { bitmapSizeChoices, selectionOutputChoices } from '../extension';
@@ -50,6 +50,37 @@ async function clearDefaultFilterSettings(): Promise<void> {
  await new Promise(resolve => setTimeout(resolve, 100));
 }
 
+// Every host test uses a fresh, isolated VS Code profile. Dispose provider probes
+// even if assertions throw and reset any temporary configuration overrides.
+const testProviders = new Set<vscode.Disposable>();
+function registerTestCompletionProvider(selector: vscode.DocumentSelector, provider: vscode.CompletionItemProvider, ...triggers: string[]): vscode.Disposable {
+ const disposable = vscode.languages.registerCompletionItemProvider(selector, provider, ...triggers);
+ testProviders.add(disposable);
+ return disposable;
+}
+const temporarySettingKeys = ['defaultOutput', 'prettyPrintOutput', 'bitmapSize', 'bitmapWrapLimit', 'bitmapCompact',
+ 'bitmapGlyphMapping', 'bitmapFlowDirection', 'bitmapWrapDirection', 'bitmapD4', 'zalgoStrategy',
+ 'defaultFilters', 'defaultSearchTerms', 'disabledDefaultItems', 'disabledTableNodes', 'emojiPresentation',
+ 'compatibilityTargets', 'compatibilityUnknownPolicy', 'compatibilityLocalFontPolicy', 'compatibilityBadgeStyle', 'compatibilityIndicatorMode'];
+teardown(async function () {
+ this.timeout(15000);
+ for (const provider of testProviders) { provider.dispose(); }
+ testProviders.clear();
+ await vscode.commands.executeCommand('hideSuggestWidget');
+ const configuration = vscode.workspace.getConfiguration('youhavecode');
+ for (const key of temporarySettingKeys) {
+  if (configuration.inspect(key)?.globalValue !== undefined) {
+   await configuration.update(key, undefined, vscode.ConfigurationTarget.Global);
+  }
+ }
+ // Close disposable untitled test editors without prompting to save.
+ // Never operate on real file-backed editors.
+ for (let count = 0; count < 300 && vscode.window.activeTextEditor?.document.isUntitled; count++) {
+  const before = vscode.window.activeTextEditor!.document;
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  assert.notStrictEqual(vscode.window.activeTextEditor?.document, before, 'Untitled test editor did not close');
+ }
+});
 suite('Unicode data', () => {
  test('parses compact rows with optional decomposition', () => {
   const entries = parseCompactUnicode([
@@ -139,10 +170,12 @@ suite('Compatibility settings', () => {
  });
 
  test('reports platform-specific emoji compatibility warnings for pinned older targets', () => {
-  const targets = resolveCompatibilityTargets({ ios: { version: '17.0', policy: 'warned' }, macos: { version: '14.4', policy: 'warned' }, windows: { version: '11-24H2', policy: 'dismissed' } });
+  const targets = resolveCompatibilityTargets({ ios: { version: '17.0', policy: 'warned' }, macos: { version: '14.4', policy: 'warned' }, windows: { version: '11-24H2', policy: 'dismissed' }, 'android-aosp': { version: '15', policy: 'warned' } });
   const findings = emojiCompatibilityFindings('E15.1', targets);
   const warning = compatibilityWarningText(findings);
   assert.strictEqual(warning, 'iOS < 17.4');
+  const both = emojiCompatibilityFindings('E15.1', resolveCompatibilityTargets({ ...targets, 'android-aosp': { version: '14', policy: 'warned' } }));
+  assert.strictEqual(compatibilityWarningText(both), 'iOS < 17.4, Android(AOSP) < 15');
   assert.strictEqual(compatibilityWarningBadge(findings, fallbackCompatibilityProfiles, 'icon'), '$(warning)($(device-mobile))');
   assert.strictEqual(compatibilityWarningBadge(findings, fallbackCompatibilityProfiles, 'letter'), '(!iOS)');
   assert.strictEqual(hasEmojiCompatibilityEvidence('E15.1'), true);
@@ -246,9 +279,15 @@ suite('Unicode sidebar', () => {
     const geometric = blocks.find(item => item.label === 'Geometric Shapes')!;
     assert.ok(geometric);
     assert.deepStrictEqual([geometric.group, geometric.description], ['unicodeTableBlock', 'U+25CB..U+25CF · 2 glyphs']);
-    const pages = await provider.getChildren(geometric);
-    assert.deepStrictEqual(pages.map(item => [item.label, item.group, item.description]), [['U+2500..U+25FF', 'unicodeTableSubBlock', '2 glyphs · WHITE CIRCLE..BLACK CIRCLE']]);
-    const rows = await provider.getChildren(pages[0]);
+    // A single page is collapsed into direct rows. The same block with
+    // two occupied pages retains page navigation.
+    const rows = await provider.getChildren(geometric);
+    const expandedEntries = [...sampleEntries, { ...sampleEntries[1], hex: '2600', character: '☀', name: 'TEST ADDITIONAL PAGE' }];
+    const expandedProvider = new UnicodeSidebarProvider({ entries: async () => expandedEntries, recentHexes: () => [], usage: emptyUsageStats });
+    const expandedRoot = await expandedProvider.getChildren();
+    const expandedBlocks = await expandedProvider.getChildren(expandedRoot.find(item => item.group === 'unicodeTable')!);
+    const expandedPages = await expandedProvider.getChildren(expandedBlocks.find(item => item.label === 'Geometric Shapes')!);
+    assert.deepStrictEqual(expandedPages.map(item => [item.label, item.group]), [['U+2500..U+25FF', 'unicodeTableSubBlock'], ['U+2600..U+26FF', 'unicodeTableSubBlock']]);
     assert.deepStrictEqual(rows.map(item => [item.label, item.group, item.description]), [['U+25C0..U+25CF', 'unicodeTableRow', '2 glyphs · WHITE CIRCLE..BLACK CIRCLE']]);
     const rowGlyphs = await provider.getChildren(rows[0]);
     assert.deepStrictEqual(rowGlyphs.map(item => [item.label, item.command?.command, item.contextValue, item.hex]), [['○  U+25CB', 'youhavecode.insertGlyphByHex', 'youhavecode.glyph', '25CB'], ['●  U+25CF', 'youhavecode.insertGlyphByHex', 'youhavecode.glyph', '25CF']]);
@@ -309,7 +348,7 @@ suite('Unicode sidebar', () => {
   assert.strictEqual(prettyPrint[1].iconPath instanceof vscode.ThemeIcon ? prettyPrint[1].iconPath.id : undefined, 'file-media');
   assert.deepStrictEqual(prettyPrint.slice(2).map(item => [item.label, item.group]), [['Pretty Print Settings', 'prettyPrintSettings']]);
   const settings = await provider.getChildren(prettyPrint[2]);
-  assert.deepStrictEqual(settings.slice(0, 9).map(item => [item.label, item.group]), [['Pretty Print Type', 'prettyPrintOutput'], ['Size', 'prettyPrintSize'], ['Line Length', 'prettyPrintWrap'], ['Spacing', 'prettyPrintSpacing'], ['Glyph Mapping', 'prettyPrintMapping'], ['Writing Direction', 'prettyPrintFlow'], ['Wrap Direction', 'prettyPrintWrapDirection'], ['Transform', 'prettyPrintTransform'], ['Font Precedence', 'prettyPrintFontFamilies']]);
+  assert.deepStrictEqual(settings.map(item => [item.label, item.group]), [['Pretty Print Type', 'prettyPrintOutput'], ['Size', 'prettyPrintSize'], ['Line Length', 'prettyPrintWrap'], ['Spacing', 'prettyPrintSpacing'], ['Glyph Mapping', 'prettyPrintMapping'], ['Zalgo Strategy', 'prettyPrintZalgoStrategy'], ['Writing Direction', 'prettyPrintFlow'], ['Wrap Direction', 'prettyPrintWrapDirection'], ['Transform', 'prettyPrintTransform'], ['Font Precedence', 'prettyPrintFontFamilies']]);
   const fontPrecedence = settings.find(item => item.group === 'prettyPrintFontFamilies')!;
   const fontSections = await provider.getChildren(fontPrecedence);
   assert.deepStrictEqual(fontSections.map(item => item.label), ['Active Font Priority', 'Installed Fonts']);
@@ -377,13 +416,15 @@ suite('Unicode sidebar', () => {
    ['youhavecode.defaultItem', undefined, 'term', 'favorite'],
   ]);
   const compatibility = await provider.getChildren(tools[0]);
-  assert.strictEqual(compatibility[0].label, 'iOS (📱)');
-  assert.match(String(compatibility[0].description), /^enforced · -/);
+  assert.strictEqual(compatibility[0].command?.command, 'youhavecode.setCompatibilityPreset');
+  const iosPlatform = compatibility.find(item => item.group === 'compatibilityTarget' && item.target === 'ios')!;
+  assert.strictEqual(iosPlatform.label, 'iOS');
+  assert.match(String(iosPlatform.description), /^enforced · -/);
   assert.strictEqual(new Set(compatibility.filter(item => item.group === 'compatibilityTarget' || item.group === 'compatibilityFallback' || item.group === 'compatibilityBadgeStyle').map(item => item.id)).size, 8);
   const localFont = compatibility.find(item => item.label === 'Local Font · permitted');
   assert.ok(localFont?.iconPath instanceof vscode.ThemeIcon);
   assert.strictEqual(localFont.iconPath.id, 'text-size');
-  const ios = await provider.getChildren(compatibility[0]);
+  const ios = await provider.getChildren(iosPlatform);
   const selectedPolicy = ios.find(item => item.label === 'Enforced (Must have glyph)');
   assert.ok(selectedPolicy?.iconPath instanceof vscode.ThemeIcon);
   assert.strictEqual(selectedPolicy.iconPath.id, 'check');
@@ -544,7 +585,8 @@ suite('Unicode sidebar', () => {
   const properties = extension.packageJSON.contributes.configuration.properties;
   assert.strictEqual(properties['youhavecode.compatibilityUnknownPolicy'].default, 'warn');
   assert.strictEqual(properties['youhavecode.compatibilityLocalFontPolicy'].default, 'warn');
-  assert.deepStrictEqual(properties['youhavecode.compatibilityTargets'].default.ios, { version: 'current', policy: 'warn' });
+  assert.deepStrictEqual(properties['youhavecode.compatibilityTargets'].default.ios, { policy: 'warned' });
+  assert.deepStrictEqual(resolveCompatibilityTargets(properties['youhavecode.compatibilityTargets'].default).ios, { version: 'current', policy: 'warned' });
   assert.deepStrictEqual(properties['youhavecode.disabledDefaultItems'].default, []);
  });
 
@@ -553,7 +595,8 @@ suite('Unicode sidebar', () => {
   const previousClipboard = await vscode.env.clipboard.readText();
   try {
    await Promise.all([
-    configuration.update('defaultOutput', 'binary', vscode.ConfigurationTarget.Global),
+    configuration.update('defaultOutput', 'glyph', vscode.ConfigurationTarget.Global),
+    configuration.update('prettyPrintOutput', 'binary', vscode.ConfigurationTarget.Global),
     configuration.update('bitmapSize', 8, vscode.ConfigurationTarget.Global),
     configuration.update('bitmapWrapLimit', -1, vscode.ConfigurationTarget.Global),
     configuration.update('bitmapCompact', true, vscode.ConfigurationTarget.Global),
@@ -563,7 +606,7 @@ suite('Unicode sidebar', () => {
    const selectedEditor = await vscode.window.showTextDocument(selectedDocument);
    selectedEditor.selection = new vscode.Selection(0, 0, 0, 1);
    await vscode.commands.executeCommand('youhavecode.prettyPrintWithDefaults');
-   assert.notStrictEqual(selectedDocument.getText(), 'A');
+   assert.match(selectedDocument.getText(), /^[01\n]+$/u);
    assert.ok(selectedEditor.selections.every(selection => !selection.isEmpty));
 
    await vscode.env.clipboard.writeText('B');
@@ -572,10 +615,17 @@ suite('Unicode sidebar', () => {
    clipboardEditor.selection = new vscode.Selection(0, 6, 0, 6);
    await vscode.commands.executeCommand('youhavecode.prettyPrintWithDefaults');
    assert.match(clipboardDocument.getText(), /^before\n[01\n]+$/u);
+   const insertionDocument = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '::203D' });
+   const insertionEditor = await vscode.window.showTextDocument(insertionDocument);
+   insertionEditor.selection = new vscode.Selection(0, 6, 0, 6);
+   await vscode.commands.executeCommand('youhavecode.insertBestGlyph');
+   assert.strictEqual(insertionDocument.getText(), '‽');
+   assert.strictEqual(vscode.workspace.getConfiguration('youhavecode').get('defaultOutput'), 'glyph');
   } finally {
    await vscode.env.clipboard.writeText(previousClipboard);
    await Promise.all([
     configuration.update('defaultOutput', undefined, vscode.ConfigurationTarget.Global),
+    configuration.update('prettyPrintOutput', undefined, vscode.ConfigurationTarget.Global),
     configuration.update('bitmapSize', undefined, vscode.ConfigurationTarget.Global),
     configuration.update('bitmapWrapLimit', undefined, vscode.ConfigurationTarget.Global),
     configuration.update('bitmapCompact', undefined, vscode.ConfigurationTarget.Global),
@@ -765,6 +815,19 @@ suite('Unicode completions', () => {
   ]);
  });
 
+ test('uses the Pretty Print format for explicit bitmap queries without changing glyph insertion', async () => {
+  const config = vscode.workspace.getConfiguration('youhavecode');
+  await config.update('prettyPrintOutput', 'binary', vscode.ConfigurationTarget.Global);
+  await config.update('bitmapSize', 8, vscode.ConfigurationTarget.Global);
+  const content = '\\u*203D';
+  const doc = await vscode.workspace.openTextDocument({ language: 'plaintext', content });
+  const editor = await vscode.window.showTextDocument(doc);
+  editor.selection = new vscode.Selection(0, content.length, 0, content.length);
+  await vscode.commands.executeCommand('youhavecode.insertBestGlyph');
+  assert.match(doc.getText(), /^[01\n]+$/u);
+  assert.strictEqual(vscode.workspace.getConfiguration('youhavecode').get('defaultOutput'), 'glyph');
+ });
+
  test('pretty prints a double-colon query with a terminal star', async () => {
   const configuration = vscode.workspace.getConfiguration('youhavecode');
   await Promise.all([
@@ -847,7 +910,7 @@ suite('Unicode completions', () => {
   assert.strictEqual(query?.mode, 'glyphProperty');
   assert.strictEqual(query?.glyphLiteral, '.');
   assert.strictEqual(query?.draft, 'n');
-  assert.deepStrictEqual(glyphPropertyInputLabels(''), ['?name', '?bidi', '?combining', '?category', '?decomp', '?unicode', '?language', '?block', '?emoji']);
+  assert.deepStrictEqual(glyphPropertyInputLabels(''), ['?name', '?bidi', '?combining', '?category', '?decomp', '?unicode', '?language', '?block', '?emoji', '?compat']);
   assert.deepStrictEqual(glyphPropertyExpansions(period, 'n').map(expansion => expansion.value), ['(period)']);
   assert.deepStrictEqual(glyphPropertyExpansions(capitalA, 'name').map(expansion => expansion.value), ['(capital)(letter)(a)']);
   assert.deepStrictEqual(glyphPropertyExpansions(period, 'b').map(expansion => expansion.value), ['(bidi=CS)']);
@@ -948,6 +1011,12 @@ suite('Unicode completions', () => {
   const entries = [sampleEntries[4], { ...sampleEntries[0], hex: '23', character: '#', name: 'NUMBER SIGN', block: 'Basic Latin' }];
   assert.deepStrictEqual(matchingEntries(entries, parseUnicodeQuery('u:(emoji=COLOR)')!).map(entry => entry.character), ['🔒']);
   assert.deepStrictEqual(matchingEntries(entries, parseUnicodeQuery('u:(emoji=TEXT)')!).map(entry => entry.character), ['#']);
+ });
+
+ test('does not turn a repeated ASCII search fragment into a literal glyph match', () => {
+  const z = { ...sampleEntries[0], character: 'z', hex: '7A', name: 'LATIN SMALL LETTER Z' };
+  assert.deepStrictEqual(matchingEntries([z], parseUnicodeQuery('::zzzz', ['::'])!), []);
+  assert.deepStrictEqual(matchingEntries([z], parseUnicodeQuery('::z', ['::'])!), [z]);
  });
 
  test('matches repeated literal glyphs regardless of emoji presentation selectors', () => {
@@ -1100,7 +1169,7 @@ suite('Unicode completions', () => {
 
  test('accepting a property key reopens its value menu', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '::bidi' });
@@ -1125,7 +1194,7 @@ suite('Unicode completions', () => {
 
  test('Tab accepts a property-key preview and reopens its value menu', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '::bidi' });
@@ -1142,7 +1211,7 @@ suite('Unicode completions', () => {
  test('widget acceptance reopens property values and the root menu after tokens', async function () {
   this.timeout(5000);
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
 
@@ -1160,6 +1229,9 @@ suite('Unicode completions', () => {
   const wordDocument = await vscode.workspace.openTextDocument({ language: 'plaintext', content: ':::star' });
   const wordEditor = await vscode.window.showTextDocument(wordDocument);
   wordEditor.selection = new vscode.Selection(0, 7, 0, 7);
+  const offered = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', wordDocument.uri, wordEditor.selection.active);
+  assert.ok(offered.items.some(item => typeof item.label !== 'string' && item.label.label === '(star)' && item.preselect));
+  assert.ok(!offered.items.some(item => typeof item.label !== 'string' && item.label.description === 'Product Icon' && item.preselect));
   await vscode.commands.executeCommand('editor.action.triggerSuggest');
   await new Promise(resolve => setTimeout(resolve, 600));
   triggeredRequests = 0;
@@ -1172,7 +1244,7 @@ suite('Unicode completions', () => {
 
  test('triple-colon property tokens reopen the value and filtered result menus', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: ':::bidi' });
@@ -1199,7 +1271,7 @@ suite('Unicode completions', () => {
    'vscode.executeCompletionItemProvider', document.uri, editor.selection.active,
   );
   probe.dispose();
-  assert.ok(results.items.some(item => typeof item.label !== 'string' && item.detail?.includes('Bidi ON')));
+  assert.ok(results.items.some(item => item.command?.command === 'youhavecode.commitGlyph' && item.documentation instanceof vscode.MarkdownString && item.documentation.value.includes('(bidi=ON)')));
  });
 
  test('prefers recent glyphs and falls back to initial results when empty', () => {
@@ -1300,7 +1372,7 @@ suite('Unicode completions', () => {
    'vscode.executeCompletionItemProvider', bareInspectDocument.uri, new vscode.Position(0, bareInspectContent.length), '?',
   );
   assert.deepStrictEqual(bareInspectCompletions.items.map(item => typeof item.label === 'string' ? item.label : item.label.label), [
-   '?name', '?bidi', '?combining', '?category', '?decomp', '?unicode', '?language', '?block', '?emoji',
+   '?name', '?bidi', '?combining', '?category', '?decomp', '?unicode', '?language', '?block', '?emoji', '?compat',
   ]);
 
   const inspectContent = '::.?n';
@@ -1377,7 +1449,7 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
 
  test('keeps Unicode glyph completions after accepting a triple-colon word tag', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const content = ':::lin';
@@ -1420,7 +1492,7 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
 
  test('shows and accepts parenthesized word suggestions in shorthand queries', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const content = ':::(inter';
@@ -1462,7 +1534,7 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
   const compatibility = completions.items.find(item => typeof item.label !== 'string' && item.label.label === 'Compatibility…')!;
   assert.strictEqual(typeof outputFormat.label === 'string' ? undefined : outputFormat.label.description, '= glyph');
   assert.match(typeof defaultFilters.label === 'string' ? '' : defaultFilters.label.description ?? '', /^(?:None|\([a-z-]+=[^)]+\))+$/);
-  assert.match(typeof compatibility.label === 'string' ? '' : compatibility.label.description ?? '', /^\d\/5 warn · unknown (?:warn|permitted|unlist) · local (?:warn|permitted|unlist)$/);
+  assert.match(typeof compatibility.label === 'string' ? '' : compatibility.label.description ?? '', /^\d warned · \d enforced · \d dismissed$/);
   assert.ok(glyph.sortText! < recent.sortText! && recent.sortText! < frequent.sortText! && frequent.sortText! < properties.sortText! && properties.sortText! < customTags.sortText!);
   assert.strictEqual(recent.command?.command, 'youhavecode.insertRecentGlyph');
   assert.ok(customTags.sortText! < outputFormat.sortText! && outputFormat.sortText! < defaultFilters.sortText! && defaultFilters.sortText! < compatibility.sortText! && compatibility.sortText! < settings.sortText!);
@@ -1589,8 +1661,9 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
   await vscode.commands.executeCommand('youhavecode.compatibility');
   let completions = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', document.uri, editor.selection.active, ':');
   const labels = completions.items.map(item => typeof item.label === 'string' ? item.label : item.label.label);
-  assert.ok(labels.includes('iOS (📱)…'));
-  const ios = completions.items.find(item => typeof item.label !== 'string' && item.label.label === 'iOS (📱)…')!;
+  assert.ok(labels.includes('$(device-mobile) iOS…'));
+  assert.ok(completions.items.some(item => item.command?.command === 'youhavecode.setCompatibilityPreset'));
+  const ios = completions.items.find(item => item.command?.command === 'youhavecode.compatibilityTarget' && item.command.arguments?.[0] === 'ios')!;
   assert.match(typeof ios.label === 'string' ? '' : ios.label.description ?? '', /^Warned/);
   await vscode.commands.executeCommand(ios.command!.command, ...ios.command!.arguments ?? []);
   completions = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', document.uri, editor.selection.active, ':');
@@ -1820,7 +1893,7 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
   let triggeredRequests = 0;
   const configuration = vscode.workspace.getConfiguration('youhavecode');
   await configuration.update('defaultOutput', 'glyph', vscode.ConfigurationTarget.Global);
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: ':::(output=bra' });
@@ -1838,7 +1911,7 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
   await vscode.commands.executeCommand(braille.command!.command, ...braille.command!.arguments ?? []);
   await new Promise(resolve => setTimeout(resolve, 500));
   assert.strictEqual(document.getText(), ':::(output=braille)');
-  assert.strictEqual(configuration.get('defaultOutput'), 'braille');
+  await waitFor(() => vscode.workspace.getConfiguration('youhavecode').get('defaultOutput'), 'braille');
   assert.ok(triggeredRequests > 0);
   await editor.edit(builder => builder.insert(editor.selection.active, 'star'));
   await new Promise(resolve => setTimeout(resolve, 100));
@@ -1865,15 +1938,16 @@ test('keeps YouHaveCode results above another provider after accepting Braille',
 
 test('shows platform compatibility warnings beside incompatible inline glyphs', async () => {
  const configuration = vscode.workspace.getConfiguration('youhavecode');
- await configuration.update('compatibilityTargets', { ios: { version: '17.0', policy: 'warned' } }, vscode.ConfigurationTarget.Global);
+ await configuration.update('compatibilityTargets', { ios: { version: '17.0', policy: 'warned' }, 'android-aosp': { version: '15', policy: 'warned' } }, vscode.ConfigurationTarget.Global);
+ await configuration.update('compatibilityBadgeStyle', 'letter', vscode.ConfigurationTarget.Global);
  try {
   const content = '::head shaking horizontally';
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content });
   const completions = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', document.uri, new vscode.Position(0, content.length), ':');
   const shaking = completions.items.find(item => typeof item.label !== 'string' && item.label.label.includes('U+1F642-200D-2194-FE0F'))!;
   assert.ok(shaking);
-  assert.match(typeof shaking.label === 'string' ? '' : shaking.label.description ?? '', /^\(!📱\) HEAD SHAKING HORIZONTALLY$/);
-  assert.match(String(shaking.detail), /Compatibility: iOS/);
+  assert.match(typeof shaking.label === 'string' ? '' : shaking.label.description ?? '', /^\(!iOS\) HEAD SHAKING HORIZONTALLY$/);
+  assert.match(String(shaking.detail), /Compatibility: iOS < 17.4/);
  } finally { await configuration.update('compatibilityTargets', undefined, vscode.ConfigurationTarget.Global); }
 });
 
@@ -1904,7 +1978,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('Tab accepts output keys and values', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '::output' });
@@ -1919,7 +1993,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
    'vscode.executeCompletionItemProvider', document.uri, editor.selection.active,
   );
   assert.ok(values.items.some(item => typeof item.label !== 'string' && item.label.label === 'unicode'));
-  assert.ok(values.items.some(item => typeof item.label !== 'string' && item.label.label === 'braille'));
+  assert.ok(values.items.some(item => typeof item.label !== 'string' && item.label.label === '$(symbol-color) braille'));
   const unicode = values.items.find(item => typeof item.label !== 'string' && item.label.label === 'unicode')!;
   await editor.edit(builder => builder.replace((unicode.range as { replacing: vscode.Range }).replacing, String(unicode.insertText)));
   probe.dispose();
@@ -1927,7 +2001,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
  });
 
  test('offers every renderer through output and keeps the menu open after acceptance', async () => {
-  const expected = ['glyph', 'components', 'unicode', 'codepoint', 'name', 'details', 'full', 'braille', 'block-elements', 'iphone-blocks', 'emoji', 'binary', 'hex'];
+  const expected = ['glyph', 'components', 'unicode', 'codepoint', 'name', 'details', 'full', 'braille', 'block-elements', 'iphone-blocks', 'emoji', 'binary', 'hex', 'zalgo'];
   const content = '::(output=';
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content });
   const editor = await vscode.window.showTextDocument(document);
@@ -1938,7 +2012,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
   assert.deepStrictEqual(expected.filter(value => values.items.some(item => item.label === value)), expected);
 
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const acceptedDocument = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '::(output=bra' });
@@ -1966,7 +2040,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('accepting Braille after a four-colon boundary keeps the fresh menu open', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const content = '٭::::(output=bra';
@@ -1988,7 +2062,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('typing a word after a render token restores suggestions', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const content = '٭::::(output=braille)';
@@ -2217,7 +2291,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('repeated Braille output reopens with replay and the previous glyph', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const content = ':::(output=braille)(size=8x8)(compact=off)interrobang';
@@ -2260,12 +2334,15 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
   await vscode.commands.executeCommand(glyph.command!.command, ...glyph.command!.arguments ?? []);
   const rows = document.getText().slice(0, -3).split('\n');
   assert.strictEqual(rows.length, 2);
-  assert.ok(rows.every(row => Array.from(row).length > 4), JSON.stringify(rows.map(row => Array.from(row).length)));
+  const expected = await textToBitmap('‽‽', 8, 'braille', { compact: true }, rasterizeGlyphBaseline);
+  const single = await textToBitmap('‽', 8, 'braille', { compact: true }, rasterizeGlyphBaseline);
+  assert.strictEqual(rows.join('\n'), expected);
+  assert.ok(rows.every((row, index) => row.length > single.split('\n')[index].length));
  });
 
  test('accepting a repeated Braille glyph through the widget reopens suggestions', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const content = ':::(output=braille)(size=8x8)(interrobang)';
@@ -2321,7 +2398,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('empty triple-colon Tab insertion reopens the menu at the fresh suffix', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: ':::' });
@@ -2362,7 +2439,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('accepting a triple-colon glyph reopens the suggestion menu', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: ':::interrobang' });
@@ -2393,7 +2470,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
  test('double-colon glyph insertion offers an optional transient continuation menu', async function () {
   this.timeout(4000);
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
     const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '::' });
@@ -2532,7 +2609,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('typing inside a bounded colon pair retriggers suggestions', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '::' });
@@ -2621,7 +2698,7 @@ test('preserves the selected emoji presentation in a Pretty Print completion pla
 
  test('Tab accepts a replay token and reopens the menu', async () => {
   let triggeredRequests = 0;
-  const probe = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+  const probe = registerTestCompletionProvider({ language: 'plaintext' }, {
    provideCompletionItems: () => { triggeredRequests++; return []; },
   });
   const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: '♳:::' });
@@ -2866,7 +2943,8 @@ suite('Unicode Braille', () => {
  test('maps filled and empty pixels through separate custom glyph sets', () => {
   assert.strictEqual(rasterRowsToCustomArt(['101', '010'], { name: 'Test', glyphs: 'AB', emptyGlyphs: '._', delegate: 'cycle' }), 'A.B\n_A.');
   assert.strictEqual(rasterRowsToCustomArt(['101', '010'], { name: 'Test', glyphs: 'AB', emptyGlyphs: '._', delegate: 'checker' }), 'A_A\n_A_');
-  assert.strictEqual(composeBitmapText(['👩‍💻', 'X'], ' ', { maxExtent: 3 }), '👩‍💻 X');
+  assert.strictEqual(composeBitmapText(['👩‍💻', 'X'], ' ', { maxExtent: 3 }), '👩‍💻\n\nX');
+  assert.strictEqual(composeBitmapText(['👩‍💻', 'X'], ' ', { maxExtent: 4 }), '👩‍💻 X');
  });
 
  test('starts inline bitmap output on a new line', () => {
@@ -2947,8 +3025,18 @@ suite('Unicode Braille', () => {
   assert.ok(rows.flatMap(row => [...row]).filter(pixel => pixel === '1').length > 120);
  });
 
- test('uses the preferred Noto Emoji rendering for color zodiac symbols', () => {
-  assert.deepStrictEqual(rasterizeGlyph('♈️', 32), rasterizeGlyphForFamily('♈️', 'Noto Emoji', 32));
+ test('uses the preferred installed emoji rendering for color zodiac symbols', () => {
+  setPrettyPrintFontFamilies(undefined);
+  const installed = new Set(installedFontFamilies());
+  const renderable = enumerateFontRenderings('♈️').filter(item => installed.has(item.family));
+  const preferred = renderable.find(item => /^(?:Noto (?:Color )?Emoji|Apple Color Emoji|Segoe UI Emoji)$/iu.test(item.family));
+  assert.ok(preferred, 'At least one installed color-emoji font must render Aries');
+  setPrettyPrintFontFamilies(preferred!.family);
+  try {
+   const actual = rasterizeGlyph('♈️', 32);
+   assert.deepStrictEqual(actual, rasterizeGlyphForFamily('♈️', preferred!.family, 32));
+   assert.ok(actual.some(row => row.includes('1')) && actual.some(row => row.includes('0')));
+  } finally { setPrettyPrintFontFamilies(undefined); }
  });
 
  test('keeps text-presentation zodiac detail rather than collapsing to a filled blob', () => {
@@ -2994,6 +3082,12 @@ test('compacts Braille glyphs with a one-cell separator while preserving space w
   assert.strictEqual(composeBitmapText(['⠀⣿⠀', '⠀⠀⠿⠀'], '⠀', { compact: true }), '⣿⠀⠿');
   assert.strictEqual(composeBitmapText(['⣿', '⠀⠀', '⠿'], '⠀', { compact: true }), '⣿⠀⠀⠀⠀⠿');
   assert.strictEqual(composeBitmapText(['⠀⣿⠀\n⠀⠀⠀', '⠀⠀⠿⠀\n⠀⠀⠀'], '⠀', { compact: true, flowDirection: 'ud' }), '⠀⣿⠀⠀\n⠀⠀⠀⠀\n⠀⠀⠿⠀');
+});
+
+test('wraps word separators without inserting a standalone blank group', () => {
+ assert.strictEqual(composeBitmapText(['⣿', '⠀', '⠿'], '⠀', { maxExtent: 4 }), '⣿\n\n⠿');
+ assert.strictEqual(composeBitmapText(['⣿', '⠀', '⠿'], '⠀', { maxExtent: 5 }), '⣿⠀⠀⠀⠿');
+ assert.strictEqual(composeBitmapText(['1','0','1'], '0', {compact: true, compactGap: 4, maxExtent: 7}), '1\n\n1');
 });
 
 test('uses a two-cell compact Braille space between words', async () => {
