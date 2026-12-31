@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "package": "youhavecode",
-  "version": "0.0.2",
-  "generatedAt": "2026-09-11T22:36:28.697Z",
+  "version": "0.0.3",
+  "generatedAt": "2026-12-31T06:34:10.661Z",
   "algorithm": "sha256",
   "dataProvenance": {
     "unicode": {
@@ -18,8 +18,8 @@
   "files": [
     {
       "path": "CHANGELOG.md",
-      "bytes": 4039,
-      "sha256": "9a94723889d3e678371b84c592b2ab56f38ac1f60c8e86f76dd04b141e8cb29a"
+      "bytes": 5229,
+      "sha256": "c165854047338bad58cbf916e0b9b9829f1b8a8cb32830d193f49eebdf430134"
     },
     {
       "path": "COMPATIBILITY_COVERAGE.md",
@@ -38,18 +38,23 @@
     },
     {
       "path": "README.md",
-      "bytes": 27267,
-      "sha256": "77686a92f4c2ad8ff657876947f4c041d5b6c266378303daa961be7fdb777b6f"
+      "bytes": 28575,
+      "sha256": "6cb3da431397b2a18555caab747155790b4fb2d047faed63903e48df243f2b98"
     },
     {
       "path": "RELEASE_CHECKLIST.md",
-      "bytes": 3758,
-      "sha256": "7e3a9aef1be574c5872b1b899213fb4ee5bdee11ef02b29764cb353b7d92fe42"
+      "bytes": 5365,
+      "sha256": "b2ca9535209e56ed67081ec48ac760ce10cd41ed8e79145d5bca3dfd2e56eece"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
       "bytes": 4371,
       "sha256": "b0a8a732c1a7e4a833a9b8e4787bde3444b1a259fb821e159b76a0b34decea68"
+    },
+    {
+      "path": "data/codicons.json",
+      "bytes": 73074,
+      "sha256": "997fd1a19f86a3b2143970b0d6431991e915460f0f00dbf25a411364fd974804"
     },
     {
       "path": "data/compatibility_profiles.json",
@@ -63,8 +68,8 @@
     },
     {
       "path": "data/unicode_compact.csv",
-      "bytes": 3704482,
-      "sha256": "f990fde10a2727688b9359c7eefe29f01cceda4c1a90499c3fdfee3a7792d8f7"
+      "bytes": 3704995,
+      "sha256": "4aeec96a43b064686e6fab7be712d3cc314bc254552c1fae360e6fc2cbb3cd4b"
     },
     {
       "path": "data/unicode_property_aliases.csv",
@@ -73,8 +78,8 @@
     },
     {
       "path": "dist/extension.js",
-      "bytes": 168594,
-      "sha256": "ef53b03eb4eb083f5d5ff8a1d4bd088dd3dbda75014028be2e1c994754ad639e"
+      "bytes": 190722,
+      "sha256": "1f332e14f1157fb9c48fe506cc4a2d5f3e3edd8e77ed4a1313ea25b13992e366"
     },
     {
       "path": "node_modules/@napi-rs/canvas-darwin-arm64/skia.darwin-arm64.node",
@@ -83,18 +88,28 @@
     },
     {
       "path": "package-lock.json",
-      "bytes": 205964,
-      "sha256": "85cbfde52bc0910b37fbda81e7ab1061a44ce253da0ac3dfe356d79e4445aec9"
+      "bytes": 206338,
+      "sha256": "61b24b81f46ae9c102a95d491cc7f753ef269708d7243c8800ed9ce06ae7a8e3"
     },
     {
       "path": "package.json",
-      "bytes": 35292,
-      "sha256": "c0ac931b8c85df8630160f02554d6b60a6babf21fe378c8de00542c0d0810c5b"
+      "bytes": 46977,
+      "sha256": "79db4a7faf4c8b52e4fb7f12fac749e3c2ed9381c522e966fa8d0a1587728a7c"
+    },
+    {
+      "path": "resources/icon.png",
+      "bytes": 31361,
+      "sha256": "a29ad4b374496c3a6c048beddc66d92136299690771f198a831c4ffe2cdb517b"
+    },
+    {
+      "path": "resources/unicode.svg",
+      "bytes": 559,
+      "sha256": "8a3d579700553f8ddc871da2b63d4c377646a172d99703eed0b3ac4f8d83af88"
     },
     {
       "path": "scripts/release-integrity.mjs",
-      "bytes": 3354,
-      "sha256": "76ca828853ff09021fd1f2c4f085bdfbb950702a6de110e38ba54f5860f9c721"
+      "bytes": 3423,
+      "sha256": "106e8a3ed8d78dee7b1621d557f48fea2b5eb425f62ba77057cbd77edae56dc9"
     }
   ]
 }

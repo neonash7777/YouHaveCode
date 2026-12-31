@@ -45,9 +45,13 @@
 ## Build and integrity
 
 1. Install from the lockfile with `npm ci` on the target platform.
-2. Run the extension test suite against the declared minimum and current stable
-   VS Code versions on Windows x64, Linux x64, macOS Intel, and macOS Apple
-   Silicon. The platform workflow performs this gate before packaging.
+2. Build the production extension before launching host tests. Run the full
+   extension-host suite on macOS Apple Silicon at the declared minimum VS Code
+   version (some font assertions require macOS). Run the native integration
+   suite against the declared minimum and current stable VS Code versions on
+   Windows x64, Linux x64, macOS Intel, and macOS Apple Silicon. The platform
+   workflow performs these automated gates before packaging. Perform the
+   separate fresh-profile manual smoke pass listed above before publication.
 3. Run `npm run release:prepare`. This builds production output, writes
    `RELEASE_INTEGRITY.json`, and verifies every recorded SHA-256 digest.
 4. Review the manifest's version, data provenance, legal files, compiled bundle,
@@ -74,3 +78,24 @@
 
 Run `npm run integrity:verify` at any later point to detect changes to recorded
 release inputs.
+
+
+## 0.0.3 release candidate / validation notes (2026-12-31)
+
+- The extension's checked-in Unicode and alias CSVs were preserved; the parent
+  project's independently changing CSVs are not silently imported in this
+  maintenance pass. The emoji exporter at `../../scripts/export_emoji_rgi.py`
+  remains an existing whitespace-only stub; the bundled emoji data remains
+  attributed and hashed, but end-to-end exporter reproducibility is unverified.
+- Use the pinned `@vscode/vsce` 3.9.2 packager. For structural cross-target
+  candidates, the locked native Canvas 1.0.9 packages may be extracted from
+  prior 0.0.2 release artifacts only after ZIP checks, sidecar checksum,
+  embedded integrity records and package versions verify. Keep target
+  native dependencies isolated. Do not claim native cross-platform runtime QA
+  from structural package verification.
+- Source checks, differential Unicode checks and a macOS arm64 native Canvas
+  raster smoke pass. The local isolated VS Code minimum/current test hosts
+  abort at application registration before tests execute; the existing
+  four-target minimum/current VS Code native runtime gate, the full Apple Silicon
+  extension-host suite, and the separate manual smoke pass remain open. Do not
+  publish a partial or otherwise unvalidated update.

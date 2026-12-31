@@ -21,3 +21,6 @@ vsc-extension-quickstart.md
 **/*.map
 **/*.ts
 **/.vscode-test.*
+
+# The release integrity manifest records the pinned dependency lockfile.
+!package-lock.json

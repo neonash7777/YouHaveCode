@@ -4,14 +4,15 @@
   "publisher": "BrockNash",
   "description": "Need a Unicode symbol‽ Now you have the code‼",
   "icon": "resources/icon.png",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "https://github.com/neonash7777/YouHaveCode.git"
   },
+  "homepage": "https://brocknash.com/apps/youhavecode",
   "sponsor": {
-    "url": "https://cash.app/$neonash777"
+    "url": "https://venmo.com/u/theJunosis"
   },
   "engines": {
     "vscode": "^1.134.0"
@@ -710,6 +711,18 @@
       }
     },
     "commands": [
+      {
+        "command": "youhavecode.supportDevelopment",
+        "title": "Support YouHaveCode (Optional Venmo Tip)",
+        "category": "YouHaveCode",
+        "icon": "$(heart)"
+      },
+      {
+        "command": "youhavecode.openRelatedApps",
+        "title": "Explore More Apps",
+        "category": "YouHaveCode",
+        "icon": "$(link-external)"
+      },
       {
         "command": "youhavecode.insertGlyph",
         "title": "Search and Insert Unicode Glyph",

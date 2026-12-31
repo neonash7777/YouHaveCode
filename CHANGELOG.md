@@ -4,6 +4,27 @@ All notable changes to the YouHaveCode VS Code extension are documented here.
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-31
+
+### Added
+
+- Zalgo / Combining Art output for text and image Pretty Print, including the Long Drawing Solver and five artistic rendering strategies: Sculpt, Detailed, Calculated, Hatching and Fast. Results are font- and renderer-dependent.
+- Enable or disable Unicode Table ranges without losing their saved configuration.
+- Compatibility policy presets and configurable badge/indicator presentation.
+
+### Changed
+
+- Refresh the extension icon to match the YouHaveCode family.
+- Add an optional Venmo support link and direct navigation to the related iOS, Mac, and VS Code pages and app catalogue. No donations are required for any free feature.
+
+### Improved
+
+- Reduce repeated Unicode name matching allocations and reuse indexes across completion, sidebar and glyph-detail operations.
+- Avoid unnecessary full-catalog filtering for an unfiltered search and stop superseded completion requests after asynchronous data loading.
+- Bundle previously missing product-icon data, platform SVG resources and the release-integrity lockfile; verify target-native packages and icon hashes.
+- Correct an extra two cells of whitespace between words in compact Zalgo output.
+
+
 ## [0.0.2] - 2026-09-11
 
 ### Added

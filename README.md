@@ -4,6 +4,10 @@
 
 Search, inspect, insert, transform, and pretty-print Unicode and emoji without leaving VS Code.
 
+**♡ Saved a trip through Unicode-chart purgatory?** [Throw a little code love my way on Venmo (@theJunosis)](https://venmo.com/u/theJunosis). Your optional support helps me keep building and sharing free tools.
+
+**More YouHaveCode:** [iOS keyboard preview](https://brocknash.com/apps/youhavecode-ios) · [Mac app preview](https://brocknash.com/apps/youhavecode-macos) · [VS Code extension](https://brocknash.com/apps/youhavecode) · [All apps](https://brocknash.com/apps).
+
 | Lion | Phoenix |
 | --- | --- |
 | ![A lion rendered with colored Pretty Print output](https://images.squarespace-cdn.com/content/v1/680437d9e2a0b76194d51373/95bc0062-7e39-4384-b98d-94da2fdc6bea/Screenshot+2026-09-08+at+9.16.26%E2%80%AFPM.png?format=1500w) | ![A phoenix rendered with colored Pretty Print output](https://images.squarespace-cdn.com/content/v1/680437d9e2a0b76194d51373/bb8bec72-254c-44da-bceb-fa89e972ed77/Screenshot+2026-09-08+at+11.39.50%E2%80%AFPM.png?format=1000w) |
@@ -171,12 +175,15 @@ Choose `Output Format…` to insert glyphs as Unicode escapes, code-point refere
 
 Pretty Print uses the fonts already installed on your machine, preserves complete emoji grapheme clusters, and can rotate, mirror, wrap, compact, and redirect output without sending editor content to a service.
 
+**Zalgo / Combining Art (creative preview):** Choose Zalgo in Pretty Print or Output Format to create drawings using stacked Unicode combining marks. Five styles are available: Sculpt, Detailed, Calculated, Hatching and Fast. The Long Drawing Solver converts selected text (or clipboard text), and Pretty Print Image accepts image files. Different fonts and editors may display the same Unicode art differently; use the style that looks best in your target renderer.
+
+You can also toggle Unicode Table ranges and choose compatibility policy presets under Tools. Compatibility badges and their indicator visibility are configurable.
+
 ## Tip Jar
 
 If YouHaveCode saves you from another tab spiral through Unicode charts, search engines, missing-glyph boxes, emoji tables, and copy-paste limbo, you can help fund the next round of polish. Tips support Unicode data updates, platform compatibility profiles, font coverage scans, Pretty Print rendering work, and release packaging.
 
-- Venmo: [@neonash777](https://venmo.com/neonash777)
-- Cash App: [$neonash777](https://cash.app/$neonash777)
+[♡ Support with Venmo · @theJunosis](https://venmo.com/u/theJunosis). Tips are entirely optional, and every free feature remains available. You can also find this link and the app catalogue anytime under **YouHaveCode → Tools**. Thank you for helping an independent developer keep these tools growing!
 
 ## Advanced And Technical
 
