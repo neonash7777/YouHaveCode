@@ -1547,7 +1547,7 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
   assert.strictEqual(settings.command?.command, 'workbench.action.openSettings');
   assert.deepStrictEqual(settings.command?.arguments, ['youhavecode']);
   assert.ok(!glyph.preselect);
-  assert.ok(!completions.items.some(item => ['(bidi=…)', '(category=…)', '(combining=…)', '(decomp=…)', '(lang=…)', '(block=…)'].includes(String(item.label))));
+  assert.ok(!completions.items.some(item => ['(bidi=…)', '(category=…)', '(combining=…)', '(decomp=…)', '(lang=…)', '(block=…)', '(emoji=…)', '(compat=…)'].includes(typeof item.label === 'string' ? item.label : item.label.label)));
   assert.ok(!completions.items.some(item => ['(render=…)', '(output=…)', '(size=…)', '(wrap=…)', '(output=glyph)', 'YouHaveCode: Reset Usage History'].includes(String(item.label))));
   assert.ok(!completions.items.some(item => item.label === '*print'));
   await vscode.commands.executeCommand(outputFormat.command!.command);
@@ -1567,9 +1567,13 @@ test('routes Enter and Tab through the visible selected suggestion', () => {
    'vscode.executeCompletionItemProvider', document.uri, new vscode.Position(0, 2), ':',
   );
   assert.deepStrictEqual(propertyCompletions.items.map(item => typeof item.label === 'string' ? item.label : item.label.label).sort(), [
-    '(bidi=…)', '(category=…)', '(combining=…)', '(decomp=…)', '(lang=…)', '(block=…)', '(emoji=…)', 'Pretty Print Settings…',
+    '(bidi=…)', '(category=…)', '(combining=…)', '(decomp=…)', '(lang=…)', '(block=…)', '(emoji=…)', '(compat=…)', 'Pretty Print Settings…',
   ].sort());
-    assert.deepStrictEqual(propertyCompletions.items.map(item => item.sortText).sort(), ['!000', '!001', '!002', '!003', '!004', '!005', '!006', '!099']);
+  assert.deepStrictEqual(propertyCompletions.items.map(item => item.sortText).sort(), ['!000', '!001', '!002', '!003', '!004', '!005', '!006', '!007', '!099']);
+  const compatibilityProperty = propertyCompletions.items.find(item => typeof item.label === 'string' ? item.label === '(compat=…)' : item.label.label === '(compat=…)')!;
+  assert.strictEqual(compatibilityProperty.insertText, '(compat=');
+  assert.strictEqual(compatibilityProperty.command?.command, 'youhavecode.continueFiltering');
+  assert.match(compatibilityProperty.detail ?? '', /Platform emoji version support/);
 
   await vscode.commands.executeCommand(frequent.command!.command);
   const frequentCompletions = await vscode.commands.executeCommand<vscode.CompletionList>(
@@ -1946,8 +1950,11 @@ test('shows platform compatibility warnings beside incompatible inline glyphs', 
   const completions = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', document.uri, new vscode.Position(0, content.length), ':');
   const shaking = completions.items.find(item => typeof item.label !== 'string' && item.label.label.includes('U+1F642-200D-2194-FE0F'))!;
   assert.ok(shaking);
-  assert.match(typeof shaking.label === 'string' ? '' : shaking.label.description ?? '', /^\(!iOS\) HEAD SHAKING HORIZONTALLY$/);
-  assert.match(String(shaking.detail), /Compatibility: iOS < 17.4/);
+  // The bundled compatibility profile deliberately uses Ap for both Apple
+  // platforms in compact letter badges. The detail identifies the actual OS.
+  assert.strictEqual(typeof shaking.label === 'string' ? '' : shaking.label.description, '(!Ap) HEAD SHAKING HORIZONTALLY');
+  assert.match(String(shaking.detail), /Compatibility: iOS < 17\.4$/);
+  assert.doesNotMatch(String(shaking.detail), /Android|macOS/);
  } finally { await configuration.update('compatibilityTargets', undefined, vscode.ConfigurationTarget.Global); }
 });
 
